@@ -12,7 +12,8 @@ from dotenv import load_dotenv
 load_dotenv()
 APP_ID = int(os.getenv("APP_ID") or 0)
 KEY_PATH = os.getenv("PRIVATE_KEY_PATH", "")
-PRIVATE_KEY = os.getenv("PRIVATE_KEY", "").replace("\\n", "\n") or (open(KEY_PATH).read() if KEY_PATH else "")
+KEY_APP_ID = os.getenv("PRIVATE_KEY_APP_ID", str(APP_ID))
+PRIVATE_KEY = (os.getenv("PRIVATE_KEY", "").replace("\\n", "\n") or (open(KEY_PATH).read() if KEY_PATH else "")) if KEY_APP_ID == str(APP_ID) else ""
 NEBIUS_KEY = os.getenv("NEBIUS_API_KEY", "")
 TAVILY_KEY = os.getenv("TAVILY_API_KEY", "")
 MODEL = os.getenv("NEBIUS_MODEL", "openai/gpt-oss-120b")
