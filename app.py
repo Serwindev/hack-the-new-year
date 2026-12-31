@@ -1,0 +1,246 @@
+import hashlib
+import hmac
+import json
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from dotenv import load_dotenv
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+
+import auth
+import bot
+
+load_dotenv()
+BASE_DIR = Path(__file__).resolve().parent
+DB_PATH = Path(os.getenv("DATABASE_PATH", str(BASE_DIR / "issues.db")))
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
+APP_SLUG = os.getenv("APP_SLUG", "")
+
+app = FastAPI(title="Issue Intelligence", version="1.0.0")
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+app.include_router(auth.router)
+
+@contextmanager
+def db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+def init_db():
+    with db() as con:
+        con.execute("""CREATE TABLE IF NOT EXISTS issues (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            github_id INTEGER UNIQUE,
+            number INTEGER,
+            repository TEXT NOT NULL DEFAULT 'demo/sample-project',
+            title TEXT NOT NULL,
+            body TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL DEFAULT '',
+            state TEXT NOT NULL DEFAULT 'open',
+            category TEXT NOT NULL DEFAULT 'Needs triage',
+            priority INTEGER NOT NULL DEFAULT 30,
+            priority_reason TEXT NOT NULL DEFAULT '',
+            recommendation TEXT NOT NULL DEFAULT '',
+            missing_info TEXT NOT NULL DEFAULT '',
+            estimate_minutes INTEGER NOT NULL DEFAULT 30,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_type TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )""")
+        count = con.execute("SELECT COUNT(*) FROM issues").fetchone()[0]
+        if count == 0:
+            samples = [
+                (None, 142, "demo/sample-project", "Login fails after latest deployment", "Several users report that sign-in returns an unexpected error after the latest release. No logs attached yet.", "", "open", "Bug", 92, "Authentication is blocked and multiple users are mentioned; impact is not independently verified.", "Check deployment changes around authentication, then request sanitized logs and reproduction steps.", "Sanitized error logs; affected version; steps to reproduce", 120),
+                (None, 139, "demo/sample-project", "Add dark mode setting", "It would be useful to let users select a dark theme.", "", "open", "Feature request", 28, "Enhancement request with no reported service failure.", "Review product scope and collect community interest.", "Use case; accessibility requirements", 90),
+                (None, 136, "demo/sample-project", "Documentation typo in setup guide", "The installation guide has a typo in the environment variable section.", "", "open", "Documentation", 18, "Small, clearly scoped documentation correction.", "Verify the referenced section and accept a documentation fix.", "Exact page and corrected wording", 15),
+                (None, 131, "demo/sample-project", "Application crashes on startup", "The app exits during startup on Python 3.12. It works on Python 3.11.", "", "open", "Bug", 76, "Startup failure is reported with a version difference, but evidence is incomplete.", "Reproduce in a safe isolated environment and compare dependency versions.", "Traceback; OS; dependency lockfile", 75),
+            ]
+            for row in samples:
+                con.execute("""INSERT INTO issues (github_id,number,repository,title,body,url,state,category,priority,priority_reason,recommendation,missing_info,estimate_minutes,created_at,updated_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (*row, now(), now()))
+
+def classify(title: str, body: str):
+    text = f"{title} {body}".lower()
+    if any(x in text for x in ("crash", "error", "fail", "broken", "bug", "exception")):
+        category = "Bug"
+    elif any(x in text for x in ("docs", "documentation", "typo", "readme")):
+        category = "Documentation"
+    elif any(x in text for x in ("feature", "add", "support", "request")):
+        category = "Feature request"
+    else:
+        category = "Needs triage"
+    score = 25
+    if category == "Bug": score += 25
+    if any(x in text for x in ("crash", "cannot", "unable", "blocked", "login", "startup")): score += 20
+    if any(x in text for x in ("all users", "multiple users", "everyone", "production")): score += 15
+    if any(x in text for x in ("regression", "after update", "latest deployment")): score += 10
+    score = min(score, 98)
+    missing = []
+    if not any(x in text for x in ("steps", "reproduce", "how to")): missing.append("Steps to reproduce")
+    if not any(x in text for x in ("version", "python 3", "v1.", "v2.")): missing.append("Affected version")
+    if not any(x in text for x in ("log", "traceback", "stack trace")): missing.append("Sanitized logs / traceback")
+    estimate = 15 if category == "Documentation" else 90 if score >= 80 else 45 if category == "Bug" else 60
+    if category == "Bug":
+        recommendation = "Request missing reproduction details, then investigate in an isolated environment. Do not run untrusted code directly."
+    elif category == "Feature request":
+        recommendation = "Review scope and gather maintainer/community feedback before scheduling."
+    elif category == "Documentation":
+        recommendation = "Verify the reported section and prepare a focused documentation correction."
+    else:
+        recommendation = "Ask the reporter for expected behaviour, actual behaviour, environment and reproduction steps."
+    reason = "Heuristic triage estimate based on issue wording and reported impact; maintainer verification is required."
+    return category, score, reason, recommendation, "; ".join(missing) or "No obvious gaps detected", estimate
+
+@app.on_event("startup")
+def startup():
+    init_db()
+    with db() as con:
+        con.execute("DELETE FROM issues WHERE github_id IS NULL")  # old sample rows
+        con.execute("CREATE TABLE IF NOT EXISTS repos (name TEXT PRIMARY KEY)")
+
+def log(kind, text):
+    with db() as con:
+        con.execute("INSERT INTO events(event_type,summary,created_at) VALUES(?,?,?)", (kind, text, now()))
+
+def save(issue, repo):
+    title, body = issue.get("title", "Untitled"), issue.get("body") or ""
+    row = (issue["id"], issue["number"], repo, title, body, issue.get("html_url", ""),
+           "closed" if issue.get("state") == "closed" else "open", *classify(title, body), now(), now())
+    with db() as con:
+        con.execute("""INSERT OR REPLACE INTO issues(github_id,number,repository,title,body,url,state,category,priority,priority_reason,recommendation,missing_info,estimate_minutes,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", row)
+
+def sync():
+    """Load installed repositories and their open issues from GitHub (first 100 of each)."""
+    if not (bot.APP_ID and bot.PRIVATE_KEY):
+        return
+    found = []
+    for inst in bot.github("GET", "/app/installations?per_page=100", bot.app_jwt()):
+        token = bot.installation_token(inst["id"])
+        for r in bot.github("GET", "/installation/repositories?per_page=100", token)["repositories"]:
+            found.append(r["full_name"])
+            for i in bot.github("GET", f"/repos/{r['full_name']}/issues?state=open&per_page=100", token):
+                if "pull_request" not in i:
+                    save(i, r["full_name"])
+    with db() as con:
+        con.execute("DELETE FROM repos")
+        con.executemany("INSERT OR IGNORE INTO repos VALUES(?)", [(n,) for n in found])
+        con.execute("DELETE FROM issues WHERE repository NOT IN (SELECT name FROM repos)")
+
+def run_bot(repo, number, installation_id):
+    try:
+        outcome = bot.handle(repo, number, installation_id)
+    except Exception as e:
+        outcome = f"Bot failed: {type(e).__name__}: {e}"
+    log("bot", f"{repo} #{number}: {outcome}")
+
+def scope(user):
+    """SQL condition limiting rows to the user's repositories."""
+    return "repository IN (%s)" % ",".join("?" * len(user["repos"])), list(user["repos"])
+
+@app.get("/api/status")
+def status(request: Request):
+    user, error = auth.current(request), ""
+    if user:
+        with db() as con:
+            known = {r[0] for r in con.execute("SELECT name FROM repos")}
+        if set(user["repos"]) - known:
+            try:
+                sync()
+            except Exception as e:
+                error = f"{type(e).__name__}: {e}"
+    return {"user": user and user["login"], "repos": user["repos"] if user else [], "slug": APP_SLUG, "error": error}
+
+@app.post("/api/sync")
+def resync(user=Depends(auth.require)):
+    sync()
+    return {"ok": True}
+
+@app.get("/", response_class=HTMLResponse)
+def home():
+    return (BASE_DIR / "static" / "index.html").read_text(encoding="utf-8")
+
+@app.get("/api/summary")
+def summary(user=Depends(auth.require)):
+    where, args = scope(user)
+    with db() as con:
+        rows = con.execute("SELECT state, priority, estimate_minutes FROM issues WHERE " + where, args).fetchall()
+    live = [r for r in rows if r["state"] != "closed"]
+    return {"total": len(rows), "priority": sum(r["priority"] >= 70 for r in live),
+            "estimated_minutes": sum(r["estimate_minutes"] for r in live), "open": len(live)}
+
+@app.get("/api/issues")
+def list_issues(q: str = "", state: str = "all", category: str = "all", sort: str = "priority", repo: str = "all", user=Depends(auth.require)):
+    allowed = {"priority": "priority DESC, updated_at DESC", "newest": "updated_at DESC", "oldest": "updated_at ASC"}
+    where, args = scope(user)
+    sql = "SELECT * FROM issues WHERE " + where
+    if q:
+        sql += " AND (title LIKE ? OR body LIKE ? OR repository LIKE ?)"
+        args += [f"%{q}%"] * 3
+    if state != "all": sql += " AND state=?"; args.append(state)
+    if category != "all": sql += " AND category=?"; args.append(category)
+    if repo != "all": sql += " AND repository=?"; args.append(repo)
+    sql += " ORDER BY " + allowed.get(sort, allowed["priority"])
+    with db() as con:
+        rows = [dict(r) for r in con.execute(sql, args).fetchall()]
+    return rows
+
+@app.get("/api/issues/{issue_id}")
+def get_issue(issue_id: int, user=Depends(auth.require)):
+    with db() as con:
+        row = con.execute("SELECT * FROM issues WHERE id=?", (issue_id,)).fetchone()
+    if not row or row["repository"] not in user["repos"]: raise HTTPException(404, "Issue not found")
+    return dict(row)
+
+@app.post("/webhook")
+async def webhook(request: Request, tasks: BackgroundTasks):
+    body = await request.body()
+    if not WEBHOOK_SECRET:
+        raise HTTPException(401, "Set WEBHOOK_SECRET in .env")
+    else:
+        expected = "sha256=" + hmac.new(WEBHOOK_SECRET.encode(), body, hashlib.sha256).hexdigest()
+        received = request.headers.get("X-Hub-Signature-256", "")
+        if not hmac.compare_digest(expected, received): raise HTTPException(401, "Bad webhook signature")
+    event = request.headers.get("X-GitHub-Event", "")
+    try: data = json.loads(body)
+    except json.JSONDecodeError: raise HTTPException(400, "Invalid JSON")
+    action = data.get("action", "")
+    repo = data.get("repository", {}).get("full_name", "")
+    if event == "issues":
+        save(data["issue"], repo)
+        log("github_issue", f"Issue {action}: {repo} #{data['issue']['number']}")
+    elif event in ("ping", "installation", "installation_repositories"):
+        log(event, f"GitHub event: {event} {action}")
+        tasks.add_task(sync)
+    human = data.get("sender", {}).get("type") != "Bot"
+    reply = event == "issue_comment" and action == "created" and data["sender"]["login"] == data["issue"]["user"]["login"]
+    if human and "installation" in data and (reply or (event == "issues" and action in ("opened", "edited", "reopened"))):
+        tasks.add_task(run_bot, repo, data["issue"]["number"], data["installation"]["id"])
+    return {"ok": True}
+
+@app.get("/api/events")
+def recent_events(user=Depends(auth.require)):
+    with db() as con:
+        rows = [dict(r) for r in con.execute("SELECT * FROM events ORDER BY id DESC LIMIT 200")]
+    return [e for e in rows if any(f"{r} #" in e["summary"] for r in user["repos"])][:8]
+
+@app.get("/health")
+def health(): return {"ok": True}
