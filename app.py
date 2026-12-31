@@ -278,9 +278,9 @@ def issue_brief(issue_id: int, repo: str = "", number: int = 0, user=Depends(aut
     return {"summary": brief["summary"], "next_step": brief["next_step"], "source": brief["source"]}
 
 @app.get("/api/issues/{issue_id}/research")
-def research_issue(issue_id: int, refresh: bool = False, user=Depends(auth.require)):
+def research_issue(issue_id: int, refresh: bool = False, repo: str = "", number: int = 0, user=Depends(auth.require)):
     """Search public technical references for an issue using the server-side Tavily key."""
-    row = get_issue_row(issue_id, user)
+    row = get_issue_row(issue_id, user, repo, number)
     try:
         return research.search_issue(dict(row), refresh=refresh)
     except Exception as exc:
@@ -289,8 +289,8 @@ def research_issue(issue_id: int, refresh: bool = False, user=Depends(auth.requi
         raise HTTPException(502, "Tavily research is temporarily unavailable. Please try again.") from exc
 
 @app.post("/api/issues/{issue_id}/ask")
-def ask_reporter(issue_id: int, user=Depends(auth.require)):
-    row = get_issue_row(issue_id, user)
+def ask_reporter(issue_id: int, repo: str = "", number: int = 0, user=Depends(auth.require)):
+    row = get_issue_row(issue_id, user, repo, number)
     try:
         inst = bot.github("GET", f"/repos/{row['repository']}/installation", bot.app_jwt())["id"]
         outcome = bot.handle(row["repository"], row["number"], inst)
