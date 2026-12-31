@@ -42,10 +42,15 @@ def clean(text):
     return " ".join(text.replace("<", "").replace("@", "@\u200b").split())[:400]
 
 
+# Reuse connections across GitHub requests within each serverless instance.
+github_http = httpx.Client(limits=httpx.Limits(max_connections=24, max_keepalive_connections=20, keepalive_expiry=30))
+
+
 def github(method, path, token, **kwargs):
-    r = httpx.request(method, "https://api.github.com" + path, timeout=30,
-                      headers={"Authorization": f"Bearer {token}",
-                               "Accept": "application/vnd.github+json"}, **kwargs)
+    timeout = kwargs.pop("timeout", 30)
+    r = github_http.request(method, "https://api.github.com" + path, timeout=timeout,
+                            headers={"Authorization": f"Bearer {token}",
+                                     "Accept": "application/vnd.github+json"}, **kwargs)
     r.raise_for_status()
     return r.json()
 
