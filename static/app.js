@@ -14,7 +14,8 @@ async function loadActivity(){const events=await api('/api/events');$('activity'
 async function syncNow(){await api('/api/sync',{method:'POST'});await boot();}
 async function boot(){const s=await api('/api/status'),on=s.repos.length>0;$('landing').hidden=on;$('dash').hidden=!on;
 $('signin').hidden=!!s.user;$('install').hidden=!s.user;$('out').hidden=!s.user;$('who').textContent=s.user||'';
-if(s.slug)$('install').href=`https://github.com/apps/${encodeURIComponent(s.slug)}/installations/new`;
-$('installNote').textContent=s.error?`Could not reach GitHub: ${s.error}`:!s.user?'Sign in to see your repositories.':!s.slug?'Set APP_SLUG in .env to enable the install button.':'Your dashboard opens here once the app is installed on a repository you can access.';
+if(s.installation_url){$('install').href=s.installation_url;$('install').textContent='Manage GitHub installation';}
+else if(s.slug){$('install').href=`https://github.com/apps/${encodeURIComponent(s.slug)}/installations/new`;$('install').textContent='Install GitHub App';}
+$('installNote').textContent=s.error?`Could not reach GitHub: ${s.error}`:!s.user?'Sign in to see your repositories.':s.installation_url?'This private app is installed on Serwindev. Sign in with that GitHub account to see its repositories.':!s.slug?'App installation is not configured.':'Your dashboard opens here once the app is installed on a repository you can access.';
 if(on){const sel=$('repo'),cur=sel.value;sel.innerHTML='<option value="all">All repositories</option>'+s.repos.map(r=>`<option>${esc(r)}</option>`).join('');sel.value=s.repos.includes(cur)?cur:'all';await refresh();}else closeModal();}
 boot();setInterval(boot,8000);
