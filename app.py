@@ -3,6 +3,8 @@ import hmac
 import json
 import os
 import sqlite3
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -118,18 +120,58 @@ def startup():
     with db() as con:
         con.execute("DELETE FROM issues WHERE github_id IS NULL")  # old sample rows
         con.execute("CREATE TABLE IF NOT EXISTS repos (name TEXT PRIMARY KEY)")
+        con.execute("CREATE TABLE IF NOT EXISTS repo_sync (name TEXT PRIMARY KEY, synced_at REAL NOT NULL)")
 
 def log(kind, text):
     with db() as con:
         con.execute("INSERT INTO events(event_type,summary,created_at) VALUES(?,?,?)", (kind, text, now()))
 
-def save(issue, repo):
+def save_in(con, issue, repo):
     title, body = issue.get("title", "Untitled"), issue.get("body") or ""
-    row = (issue["id"], issue["number"], repo, title, body, issue.get("html_url", ""),
+    row = (issue["id"], issue["id"], issue["number"], repo, title, body, issue.get("html_url", ""),
            "closed" if issue.get("state") == "closed" else "open", *classify(title, body), now(), now())
+    con.execute("""INSERT OR REPLACE INTO issues(id,github_id,number,repository,title,body,url,state,category,priority,priority_reason,recommendation,missing_info,estimate_minutes,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", row)
+
+
+def save(issue, repo):
     with db() as con:
-        con.execute("""INSERT OR REPLACE INTO issues(github_id,number,repository,title,body,url,state,category,priority,priority_reason,recommendation,missing_info,estimate_minutes,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", row)
+        save_in(con, issue, repo)
+
+
+def sync_user(user, repos=None, force=False):
+    """Refresh only repositories accessible to this user, in bounded parallel requests."""
+    names = list(user["repos"] if repos is None else set(repos) & set(user["repos"]))
+    if not names:
+        return
+    with db() as con:
+        recent = {r["name"]: r["synced_at"] for r in con.execute("SELECT name, synced_at FROM repo_sync")}
+    needed = [name for name in names if force or time.time() - recent.get(name, 0) > 120]
+    if not needed:
+        return
+
+    def fetch(name):
+        return bot.github("GET", f"/repos/{name}/issues?state=open&per_page=100", user["token"])
+
+    results, failures = {}, 0
+    with ThreadPoolExecutor(max_workers=min(8, len(needed))) as pool:
+        pending = {pool.submit(fetch, name): name for name in needed}
+        for future in as_completed(pending):
+            try:
+                results[pending[future]] = future.result()
+            except Exception:
+                failures += 1
+    if results:
+        with db() as con:
+            for name, issues in results.items():
+                for issue in issues:
+                    if "pull_request" not in issue:
+                        save_in(con, issue, name)
+                con.execute("INSERT OR REPLACE INTO repos(name) VALUES(?)", (name,))
+                con.execute("INSERT OR REPLACE INTO repo_sync(name,synced_at) VALUES(?,?)", (name, time.time()))
+    if failures and not results:
+        raise HTTPException(503, "GitHub could not refresh your repositories. Please retry.")
+
 
 def sync():
     """Load installed repositories and their open issues from GitHub (first 100 of each)."""
@@ -162,19 +204,11 @@ def scope(user):
 @app.get("/api/status")
 def status(request: Request):
     user, error = auth.current(request), ""
-    if user:
-        with db() as con:
-            known = {r[0] for r in con.execute("SELECT name FROM repos")}
-        if set(user["repos"]) - known:
-            try:
-                sync()
-            except Exception as e:
-                error = f"{type(e).__name__}: {e}"
     return {"user": user and user["login"], "repos": user["repos"] if user else [], "slug": APP_SLUG, "installation_url": APP_INSTALLATION_URL, "error": error}
 
 @app.post("/api/sync")
 def resync(user=Depends(auth.require)):
-    sync()
+    sync_user(user, force=True)
     return {"ok": True}
 
 @app.get("/", response_class=HTMLResponse)
@@ -183,6 +217,7 @@ def home():
 
 @app.get("/api/summary")
 def summary(user=Depends(auth.require)):
+    sync_user(user)
     where, args = scope(user)
     with db() as con:
         rows = con.execute("SELECT state, priority, estimate_minutes FROM issues WHERE " + where, args).fetchall()
@@ -192,6 +227,7 @@ def summary(user=Depends(auth.require)):
 
 @app.get("/api/issues")
 def list_issues(q: str = "", state: str = "all", category: str = "all", sort: str = "priority", repo: str = "all", user=Depends(auth.require)):
+    sync_user(user, None if repo == "all" else [repo])
     allowed = {"priority": "priority DESC, updated_at DESC", "newest": "updated_at DESC", "oldest": "updated_at ASC"}
     where, args = scope(user)
     sql = "SELECT * FROM issues WHERE " + where
@@ -208,18 +244,13 @@ def list_issues(q: str = "", state: str = "all", category: str = "all", sort: st
 
 @app.get("/api/issues/{issue_id}")
 def get_issue(issue_id: int, user=Depends(auth.require)):
-    with db() as con:
-        row = con.execute("SELECT * FROM issues WHERE id=?", (issue_id,)).fetchone()
-    if not row or row["repository"] not in user["repos"]: raise HTTPException(404, "Issue not found")
+    row = get_issue_row(issue_id, user)
     return {**dict(row), **insight.brief(dict(row), use_ai=True)}
 
 @app.get("/api/issues/{issue_id}/research")
 def research_issue(issue_id: int, refresh: bool = False, user=Depends(auth.require)):
     """Search public technical references for an issue using the server-side Tavily key."""
-    with db() as con:
-        row = con.execute("SELECT * FROM issues WHERE id=?", (issue_id,)).fetchone()
-    if not row or row["repository"] not in user["repos"]:
-        raise HTTPException(404, "Issue not found")
+    row = get_issue_row(issue_id, user)
     try:
         return research.search_issue(dict(row), refresh=refresh)
     except Exception as exc:
@@ -239,8 +270,13 @@ def ask_reporter(issue_id: int, user=Depends(auth.require)):
     return {"outcome": outcome}
 
 def get_issue_row(issue_id, user):
-    with db() as con:
-        row = con.execute("SELECT * FROM issues WHERE id=?", (issue_id,)).fetchone()
+    def find():
+        with db() as con:
+            return con.execute("SELECT * FROM issues WHERE id=?", (issue_id,)).fetchone()
+    row = find()
+    if not row:
+        sync_user(user)
+        row = find()
     if not row or row["repository"] not in user["repos"]:
         raise HTTPException(404, "Issue not found")
     return row
