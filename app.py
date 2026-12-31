@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 import time
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -26,9 +27,19 @@ DB_PATH = Path(os.getenv("DATABASE_PATH", str(BASE_DIR / "issues.db")))
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
 APP_SLUG = os.getenv("APP_SLUG", "")
 APP_INSTALLATION_URL = os.getenv("APP_INSTALLATION_URL", "")
+_sync_guard = threading.Lock()
+_sync_locks = {}
 
 app = FastAPI(title="Theophorous", version="1.0.0")
-app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+class CachedStaticFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code in (200, 304):
+            response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=86400"
+        return response
+
+
+app.mount("/static", CachedStaticFiles(directory=BASE_DIR / "static"), name="static")
 app.include_router(auth.router)
 
 @contextmanager
@@ -140,6 +151,17 @@ def save(issue, repo):
 
 
 def sync_user(user, repos=None, force=False):
+    """Coalesce simultaneous dashboard requests for the same GitHub user."""
+    key = hashlib.sha256(user["token"].encode()).digest()
+    with _sync_guard:
+        if len(_sync_locks) >= 1024 and key not in _sync_locks:
+            _sync_locks.clear()
+        lock = _sync_locks.setdefault(key, threading.Lock())
+    with lock:
+        return _sync_user(user, repos, force)
+
+
+def _sync_user(user, repos=None, force=False):
     """Refresh only repositories accessible to this user, in bounded parallel requests."""
     names = list(user["repos"] if repos is None else set(repos) & set(user["repos"]))
     if not names:
@@ -151,7 +173,7 @@ def sync_user(user, repos=None, force=False):
         return
 
     def fetch(name):
-        return bot.github("GET", f"/repos/{name}/issues?state=open&per_page=100", user["token"])
+        return bot.github("GET", f"/repos/{name}/issues?state=open&per_page=100", user["token"], timeout=8)
 
     results, failures = {}, 0
     with ThreadPoolExecutor(max_workers=min(8, len(needed))) as pool:
@@ -243,9 +265,17 @@ def list_issues(q: str = "", state: str = "all", category: str = "all", sort: st
     return [{**r, **insight.brief(r)} for r in rows]
 
 @app.get("/api/issues/{issue_id}")
-def get_issue(issue_id: int, user=Depends(auth.require)):
-    row = get_issue_row(issue_id, user)
-    return {**dict(row), **insight.brief(dict(row), use_ai=True)}
+def get_issue(issue_id: int, repo: str = "", number: int = 0, user=Depends(auth.require)):
+    row = get_issue_row(issue_id, user, repo, number)
+    return {**dict(row), **insight.brief(dict(row)), "ai_available": bool(bot.NEBIUS_KEY and row["body"])}
+
+
+@app.get("/api/issues/{issue_id}/brief")
+def issue_brief(issue_id: int, repo: str = "", number: int = 0, user=Depends(auth.require)):
+    """Generate an optional AI brief after the issue has opened."""
+    row = get_issue_row(issue_id, user, repo, number)
+    brief = insight.brief(dict(row), use_ai=True)
+    return {"summary": brief["summary"], "next_step": brief["next_step"], "source": brief["source"]}
 
 @app.get("/api/issues/{issue_id}/research")
 def research_issue(issue_id: int, refresh: bool = False, user=Depends(auth.require)):
@@ -269,12 +299,23 @@ def ask_reporter(issue_id: int, user=Depends(auth.require)):
     log("bot", f"{row['repository']} #{row['number']}: {outcome}")
     return {"outcome": outcome}
 
-def get_issue_row(issue_id, user):
+def get_issue_row(issue_id, user, repo="", number=0):
     def find():
         with db() as con:
             return con.execute("SELECT * FROM issues WHERE id=?", (issue_id,)).fetchone()
     row = find()
-    if not row:
+    if not row and repo and number > 0:
+        if repo not in user["repos"]:
+            raise HTTPException(404, "Issue not found")
+        try:
+            issue = bot.github("GET", f"/repos/{repo}/issues/{number}", user["token"], timeout=8)
+        except Exception as exc:
+            raise HTTPException(503, "Could not load this issue from GitHub. Please retry.") from exc
+        if issue.get("id") != issue_id or "pull_request" in issue:
+            raise HTTPException(404, "Issue not found")
+        save(issue, repo)
+        row = find()
+    elif not row:
         sync_user(user)
         row = find()
     if not row or row["repository"] not in user["repos"]:
