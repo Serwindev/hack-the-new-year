@@ -47,12 +47,16 @@ async function openIssue(id) {
     const i = await api(`/api/issues/${id}`);
     if (request !== issueRequest) return;
     modalOrigin = origin;
+    let githubUrl = '';
+    try { const url = new URL(i.url); if (url.protocol === 'https:' && url.hostname === 'github.com') githubUrl = url.href; } catch {}
     $('modalContent').innerHTML = `<div class="eyebrow">${esc(i.repository)} · ISSUE #${i.number}</div><h2 id="issue-title">${esc(i.title)}</h2>
       <div class="detail-grid"><div class="detail-box"><small>PRIORITY</small><b>${level(i.priority)}</b></div><div class="detail-box"><small>TYPE</small><b>${i.kind}</b></div></div>
       <div class="mini-label">YOUR NEXT STEP</div><p>${esc(i.next_step)}</p><div class="mini-label">SUMMARY</div><p>${esc(i.summary)}</p>
       <div class="mini-label">MISSING DETAILS</div><p>${i.empty ? 'Nothing given. ' : ''}${esc(i.missing.join(', ')) || (i.empty ? '' : 'None found by the check.')}</p>
       ${i.group === 'closed' ? '' : '<button class="primary" id="ask">Ask reporter for missing details</button><p id="askResult"></p>'}
-      <p><a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">Open on GitHub</a></p><div id="issue-research"></div>`;
+      ${githubUrl ? `<a class="github-link" href="${esc(githubUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open issue on GitHub (new tab)">
+        <svg class="rocket-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4c3-2 6-2 8-2 0 2 0 5-2 8l-7 8-7-7 8-7z"/><path d="m8 10-4 1-2 5 6-2m6 2-2 6 5-2 1-5"/><circle cx="16.5" cy="7.5" r="1.5"/><path d="m6 17-3 4m6-2-2 3"/></svg>
+        <span>Open on GitHub</span><span class="github-arrow" aria-hidden="true">↗</span></a>` : ''}<div id="issue-research"></div>`;
     if ($('ask')) $('ask').onclick = async () => {
       busy($('ask'), true); $('askResult').textContent = 'Working…';
       try { const result = (await api(`/api/issues/${id}/ask`, {method:'POST'})).outcome; $('askResult').textContent = result; notify(result || 'Request completed.'); }
