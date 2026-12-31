@@ -15,7 +15,7 @@
     return node;
   }
 
-  window.renderIssueResearch = async function (issueId, container) {
+  window.renderIssueResearch = async function (issueId, container, query = '') {
     if (!container) {
       console.warn("Tavily research: provide a container element.");
       return;
@@ -40,7 +40,7 @@
 
       try {
         const response = await fetch(
-          `/api/issues/${encodeURIComponent(issueId)}/research`,
+          `/api/issues/${encodeURIComponent(issueId)}/research${query}`,
           { credentials: "same-origin" }
         );
         const data = await response.json();
