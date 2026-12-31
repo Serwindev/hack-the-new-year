@@ -15,15 +15,17 @@ from fastapi.staticfiles import StaticFiles
 
 import auth
 import bot
+import insight
 
 load_dotenv()
+import research
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(BASE_DIR / "issues.db")))
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
 APP_SLUG = os.getenv("APP_SLUG", "")
 APP_INSTALLATION_URL = os.getenv("APP_INSTALLATION_URL", "")
 
-app = FastAPI(title="Issue Intelligence", version="1.0.0")
+app = FastAPI(title="Theophorous", version="1.0.0")
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 app.include_router(auth.router)
 
@@ -202,14 +204,46 @@ def list_issues(q: str = "", state: str = "all", category: str = "all", sort: st
     sql += " ORDER BY " + allowed.get(sort, allowed["priority"])
     with db() as con:
         rows = [dict(r) for r in con.execute(sql, args).fetchall()]
-    return rows
+    return [{**r, **insight.brief(r)} for r in rows]
 
 @app.get("/api/issues/{issue_id}")
 def get_issue(issue_id: int, user=Depends(auth.require)):
     with db() as con:
         row = con.execute("SELECT * FROM issues WHERE id=?", (issue_id,)).fetchone()
     if not row or row["repository"] not in user["repos"]: raise HTTPException(404, "Issue not found")
-    return dict(row)
+    return {**dict(row), **insight.brief(dict(row), use_ai=True)}
+
+@app.get("/api/issues/{issue_id}/research")
+def research_issue(issue_id: int, refresh: bool = False, user=Depends(auth.require)):
+    """Search public technical references for an issue using the server-side Tavily key."""
+    with db() as con:
+        row = con.execute("SELECT * FROM issues WHERE id=?", (issue_id,)).fetchone()
+    if not row or row["repository"] not in user["repos"]:
+        raise HTTPException(404, "Issue not found")
+    try:
+        return research.search_issue(dict(row), refresh=refresh)
+    except Exception as exc:
+        # Keep provider details out of the response; avoid leaking request or credential data.
+        print(f"Tavily research failed for issue {issue_id}: {type(exc).__name__}")
+        raise HTTPException(502, "Tavily research is temporarily unavailable. Please try again.") from exc
+
+@app.post("/api/issues/{issue_id}/ask")
+def ask_reporter(issue_id: int, user=Depends(auth.require)):
+    row = get_issue_row(issue_id, user)
+    try:
+        inst = bot.github("GET", f"/repos/{row['repository']}/installation", bot.app_jwt())["id"]
+        outcome = bot.handle(row["repository"], row["number"], inst)
+    except Exception as e:
+        outcome = f"Bot failed: {type(e).__name__}: {e}"
+    log("bot", f"{row['repository']} #{row['number']}: {outcome}")
+    return {"outcome": outcome}
+
+def get_issue_row(issue_id, user):
+    with db() as con:
+        row = con.execute("SELECT * FROM issues WHERE id=?", (issue_id,)).fetchone()
+    if not row or row["repository"] not in user["repos"]:
+        raise HTTPException(404, "Issue not found")
+    return row
 
 @app.post("/webhook")
 async def webhook(request: Request, tasks: BackgroundTasks):

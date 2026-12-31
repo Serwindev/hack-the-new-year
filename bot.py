@@ -60,16 +60,20 @@ def installation_token(installation_id):
     return github("POST", f"/app/installations/{installation_id}/access_tokens", app_jwt())["token"]
 
 
-def analyse(issue, replies):
-    content = json.dumps({"title": issue["title"], "body": (issue.get("body") or "")[:8000],
-                          "reporter_replies": [r[:2000] for r in replies[-10:]]})
+def ask(system, data):
     r = httpx.post("https://api.tokenfactory.nebius.com/v1/chat/completions", timeout=90,
                    headers={"Authorization": f"Bearer {NEBIUS_KEY}"},
                    json={"model": MODEL, "temperature": 0, "response_format": {"type": "json_object"},
-                         "messages": [{"role": "system", "content": PROMPT},
-                                      {"role": "user", "content": content}]})
+                         "messages": [{"role": "system", "content": system},
+                                      {"role": "user", "content": json.dumps(data)}]})
     r.raise_for_status()
     return json.loads(r.json()["choices"][0]["message"]["content"])
+
+
+def analyse(issue, replies):
+    content = ({"title": issue["title"], "body": (issue.get("body") or "")[:8000],
+                          "reporter_replies": [r[:2000] for r in replies[-10:]]})
+    return ask(PROMPT, content)
 
 
 def links(query):
@@ -78,7 +82,7 @@ def links(query):
     try:
         r = httpx.post("https://api.tavily.com/search", timeout=30,
                        headers={"Authorization": f"Bearer {TAVILY_KEY}"},
-                       json={"query": query[:200], "max_results": 2})
+                       json={"query": query[:200], "max_results": 1})
         r.raise_for_status()
         return [x["url"] for x in r.json()["results"] if x["url"].startswith("https://")]
     except (httpx.HTTPError, KeyError, ValueError) as e:
@@ -106,6 +110,8 @@ def rules(issue, replies):
         kind = "feature"
     else:
         kind = "other"
+    if not (issue.get("body") or "").strip() and not replies:  # title only: ask for everything
+        kind, text = ("feature" if kind == "feature" else "bug"), ""
     missing = [{"key": k, "how": RULES[k][1],
                 "search": f"how to get error logs {title}" if k == "logs" else ""}
                for k in NEEDED.get(kind, []) if not re.search(RULES[k][0], text)]
@@ -149,7 +155,7 @@ def handle(repo, number, installation_id):
                 searches += 1
                 lines += [f"  - <{url}>" for url in links(str(item["search"]))]
         lines += ["", "Please add them by editing the issue or replying below.", "",
-                  "_Automated, message. Remove passwords and keys from logs before posting._",
+                  "_Theophorous · automated, message. Remove passwords and keys from logs before posting._",
                   f"<!-- missing:{','.join(sorted(missing))} -->"]
         github("POST", path + "/comments", token, json={"body": "\n".join(lines)})
         return "Asked for: " + ", ".join(missing)
