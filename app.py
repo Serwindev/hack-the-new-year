@@ -21,6 +21,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(BASE_DIR / "issues.db")))
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
 APP_SLUG = os.getenv("APP_SLUG", "")
+APP_INSTALLATION_URL = os.getenv("APP_INSTALLATION_URL", "")
 
 app = FastAPI(title="Issue Intelligence", version="1.0.0")
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
@@ -167,7 +168,7 @@ def status(request: Request):
                 sync()
             except Exception as e:
                 error = f"{type(e).__name__}: {e}"
-    return {"user": user and user["login"], "repos": user["repos"] if user else [], "slug": APP_SLUG, "error": error}
+    return {"user": user and user["login"], "repos": user["repos"] if user else [], "slug": APP_SLUG, "installation_url": APP_INSTALLATION_URL, "error": error}
 
 @app.post("/api/sync")
 def resync(user=Depends(auth.require)):
