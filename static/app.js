@@ -25,30 +25,50 @@ async function loadIssues() {
   const ev = await api('/api/events');
   $('activity').innerHTML = ev.map(e => `<div class="activity-item">${esc(e.summary)}<small>${new Date(e.created_at).toLocaleString()}</small></div>`).join('') || '<div class="empty">No activity yet.</div>';
 }
+let modalOrigin = null, issueRequest = 0, currentView = null;
 async function openIssue(id) {
+  const request = ++issueRequest, origin = document.activeElement;
+  if (origin?.matches('button')) busy(origin, true); else origin?.setAttribute('aria-busy','true');
   try {
     const i = await api(`/api/issues/${id}`);
-    $('modalContent').innerHTML = `<div class="eyebrow">${esc(i.repository)} · ISSUE #${i.number}</div><h2>${esc(i.title)}</h2>
+    if (request !== issueRequest) return;
+    modalOrigin = origin;
+    $('modalContent').innerHTML = `<div class="eyebrow">${esc(i.repository)} · ISSUE #${i.number}</div><h2 id="issue-title">${esc(i.title)}</h2>
       <div class="detail-grid"><div class="detail-box"><small>PRIORITY</small><b>${level(i.priority)}</b></div><div class="detail-box"><small>TYPE</small><b>${i.kind}</b></div></div>
       <div class="mini-label">YOUR NEXT STEP</div><p>${esc(i.next_step)}</p><div class="mini-label">SUMMARY</div><p>${esc(i.summary)}</p>
       <div class="mini-label">MISSING DETAILS</div><p>${i.empty ? 'Nothing given. ' : ''}${esc(i.missing.join(', ')) || (i.empty ? '' : 'None found by the check.')}</p>
       ${i.group === 'closed' ? '' : '<button class="primary" id="ask">Ask reporter for missing details</button><p id="askResult"></p>'}
       <p><a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">Open on GitHub</a></p><div id="issue-research"></div>`;
     if ($('ask')) $('ask').onclick = async () => {
-      $('ask').disabled = true; $('askResult').textContent = 'Working…';
-      try { $('askResult').textContent = (await api(`/api/issues/${id}/ask`, {method:'POST'})).outcome; }
-      catch (e) { $('askResult').textContent = e.message; }
-      $('ask').disabled = false;
+      busy($('ask'), true); $('askResult').textContent = 'Working…';
+      try { const result = (await api(`/api/issues/${id}/ask`, {method:'POST'})).outcome; $('askResult').textContent = result; notify(result || 'Request completed.'); }
+      catch (e) { $('askResult').textContent = e.message; notify(e.message, true); }
+      finally { if ($('ask')) busy($('ask'), false); }
     };
-    $('modal').classList.add('show');
+    $('modal').classList.add('show'); document.body.classList.add('modal-open');
+    $('modal').querySelector('button').focus({preventScroll:true});
     window.renderIssueResearch?.(i.id, $('issue-research'));
-  } catch (e) { alert(e.message); }
+  } catch (e) { notify(e.message || 'Could not open the issue.', true); }
+  finally { if (origin?.matches('button')) busy(origin, false); else origin?.removeAttribute('aria-busy'); }
 }
-function closeModal() { $('modal').classList.remove('show'); }
-let toastTimer;
+function closeModal() {
+  if (!$('modal').classList.contains('show')) return;
+  $('modal').classList.remove('show'); document.body.classList.remove('modal-open');
+  const origin = modalOrigin; modalOrigin = null;
+  if (origin?.isConnected) requestAnimationFrame(() => origin.focus({preventScroll:true}));
+}
+let toastTimer, toastExit;
 const toast = document.createElement('div');
 toast.className = 'feedback-toast'; toast.setAttribute('role','status'); toast.setAttribute('aria-live','polite'); toast.hidden = true; document.body.appendChild(toast);
-function notify(message, error=false) { clearTimeout(toastTimer); toast.textContent = message; toast.dataset.error = String(error); toast.hidden = false; toastTimer = setTimeout(() => { toast.hidden = true; }, 4000); }
+function notify(message, error=false) {
+  clearTimeout(toastTimer); clearTimeout(toastExit);
+  toast.textContent = message; toast.dataset.error = String(error); toast.hidden = false;
+  void toast.offsetWidth; toast.classList.add('toast-show');
+  toastTimer = setTimeout(() => {
+    toast.classList.remove('toast-show');
+    toastExit = setTimeout(() => { toast.hidden = true; }, 300);
+  }, 4000);
+}
 function busy(button, on) { if (!button) return; button.classList.toggle('is-busy', on); if (on) button.setAttribute('aria-busy','true'); else button.removeAttribute('aria-busy'); if (button.tagName === 'BUTTON') button.disabled = on; }
 async function syncNow(button) {
   if (button?.disabled) return;
@@ -64,6 +84,11 @@ async function boot() {
   const s = await api('/api/status');
   const view = !s.user ? 'landing' : s.repos.length ? 'dash' : 'setup';
   for (const v of ['landing','setup','dash']) $(v).hidden = v !== view;
+  if (view !== currentView) {
+    currentView = view;
+    const el = $(view); el.classList.remove('view-enter'); void el.offsetWidth; el.classList.add('view-enter');
+    el.addEventListener('animationend', () => el.classList.remove('view-enter'), {once:true});
+  }
   $('who').textContent = s.user || '';
   $('hello').textContent = `Signed in as ${s.user}`;
   if (s.slug) $('install').href = `https://github.com/apps/${encodeURIComponent(s.slug)}/installations/new`;
@@ -78,3 +103,11 @@ async function boot() {
 if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
   addEventListener('scroll', () => document.querySelectorAll('[data-speed]').forEach(el => el.style.translate = `0 ${scrollY * el.dataset.speed}px`), {passive:true});
 boot(); setInterval(boot, 15000);
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Tab' || !$('modal').classList.contains('show')) return;
+  const items = [...$('modal').querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), [tabindex="0"]')].filter(el => el.getClientRects().length);
+  if (!items.length) { e.preventDefault(); return; }
+  if (e.shiftKey && document.activeElement === items[0]) { e.preventDefault(); items[items.length-1].focus(); }
+  else if (!e.shiftKey && document.activeElement === items[items.length-1]) { e.preventDefault(); items[0].focus(); }
+});
