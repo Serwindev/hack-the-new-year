@@ -20,11 +20,25 @@ function render() {
   $('nextReason').textContent = top1 ? `${GROUPS[top1.group]}, ${level(top1.priority).toLowerCase()} priority.` : '';
 }
 function openTopIssue() { if (top1) openIssue(top1.id); }
-async function loadIssues() {
-  issues = await api(`/api/issues?q=${encodeURIComponent($('search').value)}&repo=${encodeURIComponent($('repo').value || 'all')}`); render();
-  const ev = await api('/api/events');
-  $('activity').innerHTML = ev.map(e => `<div class="activity-item">${esc(e.summary)}<small>${new Date(e.created_at).toLocaleString()}</small></div>`).join('') || '<div class="empty">No activity yet.</div>';
+let issueLoad = 0, searchTimer;
+function queueIssueSearch() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => loadIssues(false), 300);
 }
+async function loadIssues(includeActivity=true) {
+  const request = ++issueLoad;
+  const activity = includeActivity ? api('/api/events').catch(() => null) : Promise.resolve(null);
+  try {
+    const rows = await api(`/api/issues?q=${encodeURIComponent($('search').value)}&repo=${encodeURIComponent($('repo').value || 'all')}`);
+    if (request !== issueLoad) return;
+    issues = rows; render();
+    const ev = await activity;
+    if (ev && request === issueLoad) $('activity').innerHTML = ev.map(e => `<div class="activity-item">${esc(e.summary)}<small>${new Date(e.created_at).toLocaleString()}</small></div>`).join('') || '<div class="empty">No activity yet.</div>';
+  } catch (e) {
+    if (request === issueLoad) notify(e.message || 'Could not load issues. Please retry.', true);
+  }
+}
+
 let modalOrigin = null, issueRequest = 0, currentView = null;
 async function openIssue(id) {
   const request = ++issueRequest, origin = document.activeElement;
@@ -102,7 +116,8 @@ async function boot() {
 }
 if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
   addEventListener('scroll', () => document.querySelectorAll('[data-speed]').forEach(el => el.style.translate = `0 ${scrollY * el.dataset.speed}px`), {passive:true});
-boot(); setInterval(boot, 15000);
+boot().catch(e => { if (!currentView) $('landing').hidden = false; notify(e.message || 'Could not load the dashboard.', true); });
+setInterval(() => { if (!document.hidden) boot().catch(() => {}); }, 60000);
 
 document.addEventListener('keydown', e => {
   if (e.key !== 'Tab' || !$('modal').classList.contains('show')) return;
