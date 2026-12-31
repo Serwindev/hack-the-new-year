@@ -41,7 +41,8 @@ def login():
     if not (CLIENT_ID and CLIENT_SECRET):
         raise HTTPException(500, "Set CLIENT_ID and CLIENT_SECRET in .env")
     state = secrets.token_urlsafe(24)
-    query = urlencode({"client_id": CLIENT_ID, "state": state, "redirect_uri": BASE_URL + "/auth/callback"})
+    query = urlencode({"client_id": CLIENT_ID, "state": state, "redirect_uri": BASE_URL + "/auth/callback",
+                       "prompt": "select_account"})
     response = RedirectResponse("https://github.com/login/oauth/authorize?" + query)
     response.set_cookie("oauth_state", state, max_age=600, httponly=True, samesite="lax", secure=SECURE)
     return response
