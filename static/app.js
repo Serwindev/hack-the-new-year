@@ -39,19 +39,24 @@ async function loadIssues(includeActivity=true) {
   }
 }
 
-let modalOrigin = null, issueRequest = 0, currentView = null;
+let modalOrigin = null, issueRequest = 0, currentView = null, briefController = null;
+function issueQuery(issue) {
+  if (!issue?.repository || !issue.number) return '';
+  return '?' + new URLSearchParams({repo: issue.repository, number: String(issue.number)});
+}
 async function openIssue(id) {
   const request = ++issueRequest, origin = document.activeElement;
+  briefController?.abort();
   if (origin?.matches('button')) busy(origin, true); else origin?.setAttribute('aria-busy','true');
   try {
-    const i = await api(`/api/issues/${id}`);
+    const i = await api(`/api/issues/${id}${issueQuery(issues.find(row => row.id === id))}`);
     if (request !== issueRequest) return;
     modalOrigin = origin;
     let githubUrl = '';
     try { const url = new URL(i.url); if (url.protocol === 'https:' && url.hostname === 'github.com') githubUrl = url.href; } catch {}
     $('modalContent').innerHTML = `<div class="eyebrow">${esc(i.repository)} · ISSUE #${i.number}</div><h2 id="issue-title">${esc(i.title)}</h2>
       <div class="detail-grid"><div class="detail-box"><small>PRIORITY</small><b>${level(i.priority)}</b></div><div class="detail-box"><small>TYPE</small><b>${i.kind}</b></div></div>
-      <div class="mini-label">YOUR NEXT STEP</div><p>${esc(i.next_step)}</p><div class="mini-label">SUMMARY</div><p>${esc(i.summary)}</p>
+      <div class="mini-label">YOUR NEXT STEP</div><p id="issue-next-step">${esc(i.next_step)}</p><div class="mini-label">SUMMARY</div><p id="issue-summary">${esc(i.summary)}</p>
       <div class="mini-label">MISSING DETAILS</div><p>${i.empty ? 'Nothing given. ' : ''}${esc(i.missing.join(', ')) || (i.empty ? '' : 'None found by the check.')}</p>
       ${i.group === 'closed' ? '' : '<button class="primary" id="ask">Ask reporter for missing details</button><p id="askResult"></p>'}
       ${githubUrl ? `<a class="github-link" href="${esc(githubUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open issue on GitHub (new tab)">
@@ -59,18 +64,32 @@ async function openIssue(id) {
         <span>Open on GitHub</span><span class="github-arrow" aria-hidden="true">↗</span></a>` : ''}<div id="issue-research"></div>`;
     if ($('ask')) $('ask').onclick = async () => {
       busy($('ask'), true); $('askResult').textContent = 'Working…';
-      try { const result = (await api(`/api/issues/${id}/ask`, {method:'POST'})).outcome; $('askResult').textContent = result; notify(result || 'Request completed.'); }
+      try { const result = (await api(`/api/issues/${id}/ask${issueQuery(i)}`, {method:'POST'})).outcome; $('askResult').textContent = result; notify(result || 'Request completed.'); }
       catch (e) { $('askResult').textContent = e.message; notify(e.message, true); }
       finally { if ($('ask')) busy($('ask'), false); }
     };
     $('modal').classList.add('show'); document.body.classList.add('modal-open');
     $('modal').querySelector('button').focus({preventScroll:true});
-    window.renderIssueResearch?.(i.id, $('issue-research'));
+    window.renderIssueResearch?.(i.id, $('issue-research'), issueQuery(i));
+    if (i.ai_available) {
+      briefController = new AbortController();
+      const status = document.createElement('small');
+      status.id = 'brief-status'; status.setAttribute('role','status'); status.textContent = 'Enhancing summary…';
+      $('issue-summary').after(status);
+      api(`/api/issues/${id}/brief${issueQuery(i)}`, {signal: briefController.signal})
+        .then(brief => {
+          if (request !== issueRequest || !$('modal').classList.contains('show')) return;
+          $('issue-summary').textContent = brief.summary;
+          $('issue-next-step').textContent = brief.next_step;
+          status.remove();
+        }).catch(() => status.remove());
+    }
   } catch (e) { notify(e.message || 'Could not open the issue.', true); }
   finally { if (origin?.matches('button')) busy(origin, false); else origin?.removeAttribute('aria-busy'); }
 }
 function closeModal() {
   if (!$('modal').classList.contains('show')) return;
+  briefController?.abort(); briefController = null;
   $('modal').classList.remove('show'); document.body.classList.remove('modal-open');
   const origin = modalOrigin; modalOrigin = null;
   if (origin?.isConnected) requestAnimationFrame(() => origin.focus({preventScroll:true}));
