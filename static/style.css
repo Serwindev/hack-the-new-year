@@ -108,3 +108,77 @@ body.modal-open{overflow:hidden}
 .github-link:focus-visible{outline:3px solid #286b9b;outline-offset:3px}
 #brief-status{display:block;color:#53688f;font-size:12px;margin:8px 0}
 @media(prefers-reduced-motion:reduce){.github-link,.github-link .rocket-icon{transition:none!important;transform:none!important}}
+
+
+/* Theme switch and About Us links */
+.theme-switch{display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--text);font:700 12px 'Figtree',sans-serif;white-space:nowrap;cursor:pointer;box-shadow:0 2px 6px #324e9015}
+.theme-switch .theme-track{display:block;position:relative;width:46px;height:26px;flex:none;border-radius:20px;background:#dce3f3;border:1px solid #a5b5d2;transition:background .3s ease,border-color .3s ease}
+.theme-switch .theme-thumb{display:block;position:absolute;left:2px;top:2px;width:20px;height:20px;border-radius:50%;background:#324e90;color:#fff;box-shadow:0 2px 4px #22092c35;transform:translateX(0);transition:transform .42s cubic-bezier(.2,1.2,.3,1),background .3s ease,color .3s ease}
+.theme-thumb svg{position:absolute;inset:3px;width:14px;height:14px;transition:opacity .2s ease,transform .35s ease}
+.theme-thumb .theme-moon{opacity:0;transform:rotate(-45deg) scale(.5)}
+html[data-theme="dark"] .theme-switch .theme-track{background:#872341;border-color:#f05941}
+html[data-theme="dark"] .theme-switch .theme-thumb{transform:translateX(20px);background:#f05941;color:#22092c}
+html[data-theme="dark"] .theme-thumb .theme-sun{opacity:0;transform:rotate(45deg) scale(.5)}
+html[data-theme="dark"] .theme-thumb .theme-moon{opacity:1;transform:rotate(0) scale(1)}
+.theme-switch:focus-visible{outline:3px solid #be3144;outline-offset:3px}
+#setup{position:relative}
+#setup>.theme-switch{position:absolute;right:clamp(16px,4vw,48px);top:20px}
+.top-actions{flex-wrap:wrap;justify-content:flex-end}
+.social-links{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0}
+#landing .social-links a{display:inline-flex;align-items:center;padding:9px 13px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--text);font-size:14px;font-weight:700;text-decoration:none;transition:transform .2s ease,box-shadow .2s ease}
+#landing .social-links a:hover{transform:translateY(-2px);box-shadow:0 5px 12px #324e9025}
+
+/* Dark palette */
+html[data-theme="dark"]{
+ color-scheme:dark;
+ --bg:#22092c;--panel:#351039;--panel2:#49152f;--line:#703047;
+ --text:#fff1ed;--muted:#e4bdc4;--blue:#be3144;--cyan:#f05941;--red:#ff8977;--amber:#ffad80;
+ --cream:#fff1ed;--lime:#f05941;--sky:#be3144;--navy:#22092c;--focus:#ff987f;--button-shadow:0 3px 12px #22092c60
+}
+html[data-theme="dark"] body{background:var(--bg);color:var(--text)}
+html[data-theme="dark"] :is(.workspace-label,.eyebrow,.mini-label,.brand-light,.top-actions,.stat-head,.stat-foot,th,.issue-sub,.arrow,.activity-icon,.activity-item small,.empty,footer,.group,.muted,.detail-box small,.close,#brief-status){color:var(--muted)}
+html[data-theme="dark"] :is(.stat,.panel,.modal,.detail-box,.tavily-research,.filters input,.filters select,.edit-select){background:var(--panel);border-color:var(--line);color:var(--text)}
+html[data-theme="dark"] :is(.issue-title,.status,.next-body,.next-body b,.activity-item,.modal p,.tavily-research p,.tavily-research h3){color:var(--text)}
+html[data-theme="dark"] :is(td,.activity-item,.panel-rule){border-color:var(--line)}
+html[data-theme="dark"] .panel-rule{background:var(--line)}
+html[data-theme="dark"] :is(.count-pill,.tag,.bar,.avatar){background:var(--panel2);color:var(--text)}
+html[data-theme="dark"] :is(tbody tr:hover,tr[tabindex]:focus-visible){background:var(--panel2)}
+html[data-theme="dark"] .sidebar{background:#2e0c36;border-right:1px solid var(--line)}
+html[data-theme="dark"] .sidebar .nav.active{background:#872341;color:var(--text)}
+html[data-theme="dark"] .sidebar .nav:not(.active):hover{background:#49152f}
+html[data-theme="dark"] .brand-mark{color:#f05941}
+html[data-theme="dark"] :is(#landing h1,#landing h2,#landing h3,#setup h1,.logo,#landing a:not(.btn)){color:var(--text)}
+html[data-theme="dark"] .logo{background:#872341}
+html[data-theme="dark"] #landing .band,html[data-theme="dark"] #setup{background:#2e0c36;color:var(--text)}
+html[data-theme="dark"] #landing .band h2{color:#ffad9c}
+html[data-theme="dark"] #setup>div{background:var(--panel);color:var(--text);border:1px solid var(--line)}
+html[data-theme="dark"] .msg{background:var(--panel);color:var(--text);box-shadow:0 8px 24px #16051c70}
+html[data-theme="dark"] .msg b{color:#ffad9c}
+html[data-theme="dark"] .bot{background:#872341;color:var(--text)}
+html[data-theme="dark"] .done{background:#f05941;color:#22092c}
+html[data-theme="dark"] .b1{background:#872341}
+html[data-theme="dark"] .b2{background:#be3144}
+html[data-theme="dark"] .b3{border-color:#f05941}
+html[data-theme="dark"] :is(.btn,.primary,.cta,.tavily-research__button){background:#f05941;color:#22092c;border-color:#f57965}
+html[data-theme="dark"] :is(.btn,.primary,.cta,.tavily-research__button):hover{background:#ff785e;box-shadow:0 5px 16px #16051c70}
+html[data-theme="dark"] :is(.ghost,.link,.theme-switch){background:var(--panel2);color:var(--text);border-color:var(--line)}
+html[data-theme="dark"] :is(.ghost,.link):hover{background:#872341;color:var(--text)}
+html[data-theme="dark"] :is(.tavily-research__sources a,#brief-status){color:#ffad9c}
+html[data-theme="dark"] .tavily-research__error{color:#ff9e8f!important}
+html[data-theme="dark"] #modalContent .github-link{background:var(--panel2);border-color:#a54b60;color:var(--text)}
+html[data-theme="dark"] #modalContent .github-link:hover{background:#872341;border-color:#f05941}
+html[data-theme="dark"] .modal-backdrop{background:#16051cbd}
+html[data-theme="dark"] .feedback-toast{background:#872341;color:var(--text)}
+html[data-theme="dark"] .feedback-toast[data-error="true"]{background:#be3144}
+html[data-theme="dark"] :focus-visible{outline-color:#ff987f}
+html[data-theme="dark"] #landing .social-links a:hover{box-shadow:0 5px 12px #16051c70}
+
+/* Reveal the new palette from the switch where view transitions are supported. */
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+html.theme-fade,html.theme-fade *,html.theme-fade *::before,html.theme-fade *::after{
+ transition:background-color .35s ease,color .35s ease,border-color .35s ease,box-shadow .35s ease,transform .35s ease!important
+}
+@media(max-width:600px){.theme-switch{padding:5px 8px}.topbar{flex-wrap:wrap}.top-actions{justify-content:flex-start}}
+@media(prefers-reduced-motion:reduce){
+ .theme-switch *,.theme-switch *::before,.theme-switch *::after{transition:none!important;animation:none!important}
+}
