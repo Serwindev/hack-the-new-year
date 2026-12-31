@@ -94,3 +94,17 @@ body.modal-open{overflow:hidden}
  html{scroll-behavior:auto!important}
  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;transition-delay:0s!important;scroll-behavior:auto!important}
 }
+
+
+/* GitHub action in issue details */
+#modalContent .github-link{display:flex;align-items:center;justify-content:center;gap:10px;position:relative;min-height:44px;margin:14px 0;padding:10px 42px;border:1px solid #a9b8d2;border-radius:10px;background:#f4f7ff;color:#253e79;text-decoration:none;font:700 14px 'DM Sans',sans-serif;transition:background .2s ease,border-color .2s ease,box-shadow .25s ease,transform .2s var(--ease-out,ease)}
+.github-link .rocket-icon{width:21px;height:21px;flex:none;transition:transform .25s var(--ease-out,ease)}
+.github-link .github-arrow{position:absolute;right:16px;font-size:18px}
+@media(hover:hover){
+ #modalContent .github-link:hover{background:#e5edff;border-color:#536fa9;box-shadow:0 5px 14px #324e9025;transform:translateY(-1px)}
+ .github-link:hover .rocket-icon{transform:translate(2px,-2px) rotate(-5deg)}
+}
+.github-link:active{transform:translateY(1px)}
+.github-link:focus-visible{outline:3px solid #286b9b;outline-offset:3px}
+#brief-status{display:block;color:#53688f;font-size:12px;margin:8px 0}
+@media(prefers-reduced-motion:reduce){.github-link,.github-link .rocket-icon{transition:none!important;transform:none!important}}
