@@ -6,3 +6,25 @@ body{color:#324E90}.sidebar{background:#324E90;border:0}.sidebar .brand,.sidebar
 .landing{max-width:720px;margin:auto;padding:48px 22px;min-height:100vh;display:flex;flex-direction:column;justify-content:center;align-items:flex-start}
 .landing h1{font:800 clamp(34px,7vw,62px)/1.05 Manrope;letter-spacing:-2px;margin:40px 0 18px}.landing p{font-size:17px;line-height:1.6;max-width:56ch}.logo{font:800 20px Manrope;background:#CFD661;padding:6px 12px;border-radius:6px}
 .cta{padding:14px 22px;border-radius:8px;font-weight:700;text-decoration:none;border:2px solid #324E90}
+
+
+/* Interactive controls */
+:root{--focus:#286b9b;--button-shadow:0 2px 0 #324e9030,0 5px 12px #324e9018}
+button,.cta,.nav,.filters select{transition:background-color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease,color .16s ease}
+button:focus-visible,.cta:focus-visible,.nav:focus-visible,.filters input:focus-visible,.filters select:focus-visible,tr:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.primary,.cta{background:linear-gradient(180deg,#dce47e,#c7d058);border:1px solid #a4af3b;color:#253e79;box-shadow:var(--button-shadow)}
+.ghost{border:1px solid #c7d0aa;box-shadow:0 2px 4px #324e9010;font-weight:600}
+@media(hover:hover){
+ .primary:hover,.cta:hover{background:linear-gradient(180deg,#e5eb96,#d0db63);box-shadow:0 3px 0 #324e9040,0 7px 16px #324e9028;transform:translateY(-1px)}
+ .ghost:hover,.modal-actions button:hover{background:#f1f4c4;border-color:#a8b76b;box-shadow:0 3px 8px #324e9020}
+ .sidebar .nav:not(.active):hover{background:#ffffff20}
+ .close:hover{background:#f1f4c4;border-radius:50%;color:#324e90}
+}
+button:active,.cta:active{transform:translateY(1px);box-shadow:none}
+button:disabled,.is-busy{cursor:wait;opacity:.75}
+.is-busy::after{content:"";display:inline-block;width:12px;height:12px;margin-left:8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:button-spin .7s linear infinite}
+button:disabled:not(.is-busy){cursor:not-allowed;opacity:.55}
+@keyframes button-spin{to{transform:rotate(360deg)}}
+.feedback-toast{position:fixed;right:20px;bottom:20px;z-index:10;max-width:min(360px,calc(100vw - 40px));padding:12px 16px;border-radius:9px;background:#324e90;color:white;box-shadow:0 6px 20px #24396735;font:600 13px 'DM Sans',sans-serif}
+.feedback-toast[data-error="true"]{background:#8a3540}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}}
