@@ -1,29 +1,80 @@
-let issues = [], topIssue = null;
+let issues = [], top1 = null;
 const $ = id => document.getElementById(id);
-const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function api(path, options={}) { const r=await fetch(path,{headers:{'Content-Type':'application/json'},...options}); if(!r.ok) throw new Error((await r.json()).detail || 'Request failed'); return r.json(); }
-function duration(minutes){ if(minutes<60)return `${minutes} min`; const h=Math.floor(minutes/60),m=minutes%60;return `${h}h${m?` ${m}m`:''}`; }
-async function refresh(){await Promise.all([loadSummary(),loadIssues(),loadActivity()]);}
-async function loadSummary(){const s=await api('/api/summary');$('total').textContent=s.total;$('priority').textContent=s.priority;$('estimate').textContent=duration(s.estimated_minutes);$('open').textContent=s.open;}
-async function loadIssues(){const q=encodeURIComponent($('search').value),state=$('state').value,sort=$('sort').value,repo=encodeURIComponent($('repo').value);issues=await api(`/api/issues?q=${q}&state=${state}&sort=${sort}&repo=${repo}`);$('shown').textContent=`${issues.length} issues`;$('issueRows').innerHTML=issues.length?issues.map(i=>`<tr tabindex="0" aria-label="Review issue ${i.number??i.id}: ${esc(i.title)}" onclick="openIssue(${i.id})"><td><div class="issue-title">#${i.number??i.id} · ${esc(i.title)}</div><div class="issue-sub">${esc(i.repository)}</div></td><td><span class="tag">${esc(i.category)}</span></td><td><div class="priority"><span class="bar"><i style="width:${i.priority}%"></i></span><span class="score">${i.priority}</span></div></td><td><span class="status ${i.state}">${i.state.replace('_',' ')}</span></td><td class="arrow">↗</td></tr>`).join(''):'<tr><td colspan="5" class="empty">No matching issues.</td></tr>';topIssue=issues[0]||null;renderNext();}
-function renderNext(){$('openTop').disabled=!topIssue;if(!topIssue){$('nextAction').textContent='No open issues in this view.';$('nextReason').textContent='New GitHub issues will appear here.';return;} $('nextAction').innerHTML=`<b>#${topIssue.number??topIssue.id} · ${esc(topIssue.title)}</b><br><br>${esc(topIssue.recommendation)}`;$('nextReason').textContent=topIssue.priority_reason;}
-function openTopIssue(){if(topIssue)openIssue(topIssue.id)}
-async function openIssue(id){const i=await api(`/api/issues/${id}`);$('modalContent').innerHTML=`<div class="eyebrow">${esc(i.repository)} · ISSUE #${i.number??i.id}</div><h2>${esc(i.title)}</h2><p>${esc(i.body)||'No issue description was provided.'}</p><div class="detail-grid"><div class="detail-box"><small>PRIORITY SCORE</small><b>${i.priority}/100</b></div><div class="detail-box"><small>ESTIMATED EFFORT</small><b>${duration(i.estimate_minutes)}</b></div><div class="detail-box"><small>CLASSIFICATION</small><b>${esc(i.category)}</b></div><div class="detail-box"><small>STATUS</small><b>${esc(i.state.replace('_',' '))}</b></div></div><div class="mini-label">AI / TRIAGE EXPLANATION</div><p>${esc(i.priority_reason)}</p><div class="mini-label">RECOMMENDED NEXT ACTION</div><p>${esc(i.recommendation)}</p><div class="mini-label">INFORMATION THAT MAY BE MISSING</div><p>${esc(i.missing_info||'No obvious gaps detected')}</p>${i.url?`<p><a href="${esc(i.url)}" target="_blank" rel="noopener" style="color:#91adff">Open original GitHub issue ↗</a></p>`:''}`;$('modal').classList.add('show');}
-function closeModal(){$('modal').classList.remove('show')}
-async function loadActivity(){const events=await api('/api/events');$('activity').innerHTML=events.length?events.map(e=>`<div class="activity-item">${esc(e.summary)}<small>${new Date(e.created_at).toLocaleString()}</small></div>`).join(''):'<div class="empty">No activity yet.</div>';}
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path, options={}) { const r = await fetch(path, options); if (!r.ok) throw new Error((await r.json()).detail || 'Request failed'); return r.json(); }
+const GROUPS = {ready:'Ready to investigate', waiting:'Waiting on details', judge:'Needs your judgement', closed:'Closed'};
+const level = p => p >= 70 ? 'High' : p >= 45 ? 'Medium' : 'Low';
+const gaps = i => i.group === 'closed' ? '-' : i.empty ? 'Nothing given' : i.missing.length ? `${i.missing.length} detail${i.missing.length > 1 ? 's' : ''}` : 'None found';
+function render() {
+  const open = issues.filter(i => i.state !== 'closed'), g = $('state').value, sort = $('sort').value;
+  const count = k => open.filter(i => i.group === k).length;
+  $('total').textContent = open.length; $('priority').textContent = open.filter(i => i.priority >= 70).length;
+  $('estimate').textContent = count('ready'); $('open').textContent = count('waiting');
+  const rows = issues.filter(i => g === 'all' ? i.state !== 'closed' : i.group === g)
+    .sort((a, b) => sort === 'priority' ? b.priority - a.priority : (sort === 'newest' ? -1 : 1) * a.updated_at.localeCompare(b.updated_at));
+  $('shown').textContent = `${rows.length} issues`;
+  $('issueRows').innerHTML = rows.map(i => `<tr tabindex="0" aria-label="Review issue ${i.number}: ${esc(i.title)}" onclick="openIssue(${i.id})"><td><div class="issue-title">#${i.number} · ${esc(i.title)}</div><div class="issue-sub">${esc(i.repository)}</div><div class="group">${GROUPS[i.group]}</div></td><td><span class="tag">${i.kind}</span></td><td>${level(i.priority)}</td><td>${gaps(i)}</td><td class="arrow">↗</td></tr>`).join('') || '<tr><td colspan="5" class="empty">Nothing here.</td></tr>';
+  top1 = [...open].sort((a, b) => (a.group !== 'ready') - (b.group !== 'ready') || b.priority - a.priority)[0];
+  $('nextAction').innerHTML = top1 ? `<b>#${top1.number} · ${esc(top1.title)}</b><br><br>${esc(top1.next_step)}` : 'No open issues.';
+  $('openTop').disabled = !top1;
+  $('nextReason').textContent = top1 ? `${GROUPS[top1.group]}, ${level(top1.priority).toLowerCase()} priority.` : '';
+}
+function openTopIssue() { if (top1) openIssue(top1.id); }
+async function loadIssues() {
+  issues = await api(`/api/issues?q=${encodeURIComponent($('search').value)}&repo=${encodeURIComponent($('repo').value || 'all')}`); render();
+  const ev = await api('/api/events');
+  $('activity').innerHTML = ev.map(e => `<div class="activity-item">${esc(e.summary)}<small>${new Date(e.created_at).toLocaleString()}</small></div>`).join('') || '<div class="empty">No activity yet.</div>';
+}
+async function openIssue(id) {
+  try {
+    const i = await api(`/api/issues/${id}`);
+    $('modalContent').innerHTML = `<div class="eyebrow">${esc(i.repository)} · ISSUE #${i.number}</div><h2>${esc(i.title)}</h2>
+      <div class="detail-grid"><div class="detail-box"><small>PRIORITY</small><b>${level(i.priority)}</b></div><div class="detail-box"><small>TYPE</small><b>${i.kind}</b></div></div>
+      <div class="mini-label">YOUR NEXT STEP</div><p>${esc(i.next_step)}</p><div class="mini-label">SUMMARY</div><p>${esc(i.summary)}</p>
+      <div class="mini-label">MISSING DETAILS</div><p>${i.empty ? 'Nothing given. ' : ''}${esc(i.missing.join(', ')) || (i.empty ? '' : 'None found by the check.')}</p>
+      ${i.group === 'closed' ? '' : '<button class="primary" id="ask">Ask reporter for missing details</button><p id="askResult"></p>'}
+      <p><a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">Open on GitHub</a></p><div id="issue-research"></div>`;
+    if ($('ask')) $('ask').onclick = async () => {
+      $('ask').disabled = true; $('askResult').textContent = 'Working…';
+      try { $('askResult').textContent = (await api(`/api/issues/${id}/ask`, {method:'POST'})).outcome; }
+      catch (e) { $('askResult').textContent = e.message; }
+      $('ask').disabled = false;
+    };
+    $('modal').classList.add('show');
+    window.renderIssueResearch?.(i.id, $('issue-research'));
+  } catch (e) { alert(e.message); }
+}
+function closeModal() { $('modal').classList.remove('show'); }
 let toastTimer;
 const toast = document.createElement('div');
-toast.className='feedback-toast';toast.setAttribute('role','status');toast.setAttribute('aria-live','polite');toast.hidden=true;document.body.appendChild(toast);
-function notify(message,error=false){clearTimeout(toastTimer);toast.textContent=message;toast.dataset.error=String(error);toast.hidden=false;toastTimer=setTimeout(()=>{toast.hidden=true},4000);}
-function busy(button,on){if(!button)return;button.classList.toggle('is-busy',on);if(on)button.setAttribute('aria-busy','true');else button.removeAttribute('aria-busy');if(button.tagName==='BUTTON')button.disabled=on;}
-async function syncNow(button){if(button?.disabled)return;busy(button,true);try{await api('/api/sync',{method:'POST'});await boot();notify('GitHub issues refreshed.');}catch(error){notify(error.message||'Refresh failed. Please try again.',true);}finally{busy(button,false);}}
-document.addEventListener('click',event=>{const link=event.target.closest('a.cta');if(link&&link.href&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&event.button===0)busy(link,true);});
-document.addEventListener('keydown',event=>{if(event.target.matches('tr[tabindex]')&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.target.click();}if(event.key==='Escape')closeModal();});
-window.addEventListener('pageshow',()=>document.querySelectorAll('.is-busy').forEach(el=>busy(el,false)));
-async function boot(){const s=await api('/api/status'),on=s.repos.length>0;$('landing').hidden=on;$('dash').hidden=!on;
-$('signin').hidden=!!s.user;$('install').hidden=!s.user;$('out').hidden=!s.user;$('who').textContent=s.user||'';
-if(s.installation_url){$('install').href=s.installation_url;$('install').textContent='Manage GitHub installation';}
-else if(s.slug){$('install').href=`https://github.com/apps/${encodeURIComponent(s.slug)}/installations/new`;$('install').textContent='Install GitHub App';}
-$('installNote').textContent=s.error?`Could not reach GitHub: ${s.error}`:!s.user?'Sign in to see your repositories.':s.installation_url?'This private app is installed on Serwindev. Sign in with that GitHub account to see its repositories.':!s.slug?'App installation is not configured.':'Your dashboard opens here once the app is installed on a repository you can access.';
-if(on){const sel=$('repo'),cur=sel.value;sel.innerHTML='<option value="all">All repositories</option>'+s.repos.map(r=>`<option>${esc(r)}</option>`).join('');sel.value=s.repos.includes(cur)?cur:'all';await refresh();}else closeModal();}
-boot();setInterval(boot,8000);
+toast.className = 'feedback-toast'; toast.setAttribute('role','status'); toast.setAttribute('aria-live','polite'); toast.hidden = true; document.body.appendChild(toast);
+function notify(message, error=false) { clearTimeout(toastTimer); toast.textContent = message; toast.dataset.error = String(error); toast.hidden = false; toastTimer = setTimeout(() => { toast.hidden = true; }, 4000); }
+function busy(button, on) { if (!button) return; button.classList.toggle('is-busy', on); if (on) button.setAttribute('aria-busy','true'); else button.removeAttribute('aria-busy'); if (button.tagName === 'BUTTON') button.disabled = on; }
+async function syncNow(button) {
+  if (button?.disabled) return;
+  busy(button, true);
+  try { await api('/api/sync', {method:'POST'}); await boot(); notify('GitHub issues refreshed.'); }
+  catch (e) { notify(e.message || 'Refresh failed. Please try again.', true); }
+  finally { busy(button, false); }
+}
+document.addEventListener('click', e => { const link = e.target.closest('a.btn[href^="/login"], a#install'); if (link && link.href && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) busy(link, true); });
+document.addEventListener('keydown', e => { if (e.target.matches('tr[tabindex]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); } if (e.key === 'Escape') closeModal(); });
+window.addEventListener('pageshow', () => document.querySelectorAll('.is-busy').forEach(el => busy(el, false)));
+async function boot() {
+  const s = await api('/api/status');
+  const view = !s.user ? 'landing' : s.repos.length ? 'dash' : 'setup';
+  for (const v of ['landing','setup','dash']) $(v).hidden = v !== view;
+  $('who').textContent = s.user || '';
+  $('hello').textContent = `Signed in as ${s.user}`;
+  if (s.slug) $('install').href = `https://github.com/apps/${encodeURIComponent(s.slug)}/installations/new`;
+  if (s.installation_url) { $('install').href = s.installation_url; $('install').textContent = 'Manage GitHub installation'; }
+  $('installNote').textContent = s.error ? `Could not reach GitHub: ${s.error}` : s.installation_url || s.slug ? '' : 'Set APP_SLUG in .env to enable this button.';
+  if (view !== 'dash') return closeModal();
+  const sel = $('repo'), cur = sel.value;
+  sel.innerHTML = '<option value="all">All repositories</option>' + s.repos.map(r => `<option>${esc(r)}</option>`).join('');
+  sel.value = s.repos.includes(cur) ? cur : 'all';
+  await loadIssues();
+}
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+  addEventListener('scroll', () => document.querySelectorAll('[data-speed]').forEach(el => el.style.translate = `0 ${scrollY * el.dataset.speed}px`), {passive:true});
+boot(); setInterval(boot, 15000);
