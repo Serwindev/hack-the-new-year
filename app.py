@@ -227,9 +227,12 @@ def scope(user):
     return "repository IN (%s)" % ",".join("?" * len(user["repos"])), list(user["repos"])
 
 @app.get("/api/status")
-def status(request: Request):
-    user, error = auth.current(request), ""
-    return {"user": user and user["login"], "repos": user["repos"] if user else [], "slug": APP_SLUG, "installation_url": APP_INSTALLATION_URL, "error": error}
+def status(request: Request, refresh: bool = False):
+    from fastapi.responses import JSONResponse
+    user = auth.current(request, refresh=refresh)
+    return JSONResponse({"user": user and user["login"], "repos": user["repos"] if user else [],
+                         "slug": APP_SLUG, "installation_url": APP_INSTALLATION_URL, "error": ""},
+                        headers={"Cache-Control": "no-store"})
 
 @app.post("/api/sync")
 def resync(user=Depends(auth.require)):
