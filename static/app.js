@@ -221,26 +221,27 @@ function renderMaintainer(issue, id) {
   });
 }
 
-/* Keep the backdrop steady while the copy and panel travel independently. */
+
+/* Scroll-linked movement, including touch screens. */
 (() => {
   const hero = document.querySelector('.hero');
   const copy = hero?.querySelector('.hero-copy');
   const panel = hero?.querySelector('.demo');
   const progress = document.querySelector('.scroll-progress');
-  if (!hero || !copy || !panel || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const sections = [...document.querySelectorAll('#landing section')];
+  if (!hero || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   let scheduled = false;
   function update() {
     scheduled = false;
     const y = Math.max(0, scrollY);
-    const range = Math.max(1, hero.offsetHeight);
-    const amount = Math.min(y, range);
-    if (innerWidth > 760) {
-      copy.style.setProperty('--layer-offset', (amount * .18) + 'px');
-      panel.style.setProperty('--layer-offset', (amount * .06) + 'px');
-    } else {
-      copy.style.removeProperty('--layer-offset');
-      panel.style.removeProperty('--layer-offset');
-    }
+    const amount = Math.min(y, hero.offsetHeight);
+    if (copy) copy.style.setProperty('--layer-offset', (amount * .32) + 'px');
+    if (panel) panel.style.setProperty('--layer-offset', (amount * .08) + 'px');
+    sections.forEach(section => {
+      const rect = section.getBoundingClientRect();
+      const offset = Math.max(0, Math.min(64, (rect.top - innerHeight * .45) * .18));
+      section.style.setProperty('--section-offset', offset + 'px');
+    });
     const total = Math.max(1, document.documentElement.scrollHeight - innerHeight);
     if (progress) progress.style.transform = 'scaleX(' + Math.min(1, y / total) + ')';
   }
