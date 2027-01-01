@@ -128,8 +128,10 @@ async function bootView() {
   for (const v of ['landing','setup','dash']) $(v).hidden = v !== view;
   if (view !== currentView) {
     currentView = view;
-    const el = $(view); el.classList.remove('view-enter'); void el.offsetWidth; el.classList.add('view-enter');
-    el.addEventListener('animationend', () => el.classList.remove('view-enter'), {once:true});
+    if (view !== 'landing') {
+      const el = $(view); el.classList.add('view-enter');
+      el.addEventListener('animationend', () => el.classList.remove('view-enter'), {once:true});
+    }
   }
   $('who').textContent = s.user || '';
   $('hello').textContent = `Signed in as ${s.user}`;
