@@ -125,13 +125,35 @@ def rules(issue, replies):
     return {"type": kind, "missing": missing}
 
 
-def handle(repo, number, installation_id):
+def project_config(repo, token):
+    """Automatic posting requires explicit repository opt-in."""
+    import base64
+    defaults = {"auto_post": False, "disabled_labels": [], "required_details": NEEDED}
+    try:
+        data = github("GET", f"/repos/{repo}/contents/.github/theophorous.json", token, timeout=8)
+        cfg = json.loads(base64.b64decode(data["content"]).decode("utf-8"))
+        if not isinstance(cfg, dict):
+            return defaults
+        return {"auto_post": cfg.get("auto_post") is True,
+                "disabled_labels": cfg.get("disabled_labels", []) if isinstance(cfg.get("disabled_labels"), list) else [],
+                "required_details": cfg.get("required_details", NEEDED) if isinstance(cfg.get("required_details"), dict) else NEEDED}
+    except Exception:
+        return defaults
+
+
+def handle(repo, number, installation_id, preview=None):
     with lock:
         token = installation_token(installation_id)
         path = f"/repos/{repo}/issues/{number}"
         issue = github("GET", path, token)
         if issue["state"] != "open" or "pull_request" in issue:
             return "Skipped: not an open issue."
+        config = project_config(repo, token)
+        disabled = {str(x).casefold() for x in config["disabled_labels"]}
+        if any(label["name"].casefold() in disabled for label in issue.get("labels", []) if isinstance(label, dict) and "name" in label):
+            return "Skipped: bot disabled for this label."
+        if preview is None:
+            preview = not config["auto_post"]
         comments = github("GET", path + "/comments?per_page=100", token)
         author = issue["user"]["login"]
         replies = [c["body"] or "" for c in comments if c["user"]["login"] == author]
@@ -147,7 +169,9 @@ def handle(repo, number, installation_id):
         except (httpx.HTTPError, KeyError, ValueError) as e:
             print("Nebius failed, using rules:", e)
             result = rules(issue, replies)
-        allowed = NEEDED.get(result.get("type"), [])
+        kind = result.get("type")
+        configured = config["required_details"].get(kind, NEEDED.get(kind, []))
+        allowed = [k for k in NEEDED.get(kind, []) if isinstance(configured, list) and k in configured]
         missing = {m["key"]: m for m in result.get("missing", []) if m.get("key") in allowed}
         extra = []
         if asked is None:  # only on the bot's first comment, so hints never repeat
@@ -170,6 +194,8 @@ def handle(repo, number, installation_id):
         lines += ["", *extra, "",
                   "_Theophorous · automated message. Remove passwords and keys from logs before posting._",
                   f"<!-- missing:{','.join(sorted(missing))} -->"]
+        if preview:
+            return {"draft": "\n".join(lines), "missing": list(missing)}
         github("POST", path + "/comments", token, json={"body": "\n".join(lines)})
         return ("Asked for: " + ", ".join(missing)) if missing else "Posted related hints."
 
