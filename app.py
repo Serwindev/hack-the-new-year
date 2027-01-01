@@ -399,6 +399,8 @@ def review_issue(issue_id: int, payload: dict, request: Request, repo: str = "",
     action = payload.get("action")
     path = f"/repos/{row['repository']}/issues/{row['number']}"
     try:
+        if action in ("suggestions", "priority_explanation", "draft") and not bot.NEBIUS_KEY:
+            raise HTTPException(503, "Nebius is not configured. Add NEBIUS_API_KEY to Vercel Production and redeploy.")
         if action == "suggestions":
             return maintainer.suggestions(row["repository"], row, user["token"])
         if action == "priority_explanation":
@@ -406,6 +408,8 @@ def review_issue(issue_id: int, payload: dict, request: Request, repo: str = "",
         if action == "draft":
             return maintainer.draft_reply(row)
         if action == "bot_preview":
+            if bot.KEY_APP_ID != str(bot.APP_ID):
+                raise HTTPException(503, "PRIVATE_KEY_APP_ID must match APP_ID for your new GitHub App key.")
             if not bot.APP_ID or not bot.PRIVATE_KEY:
                 raise HTTPException(503, "Bot preview needs APP_ID and PRIVATE_KEY configured for the GitHub App in Vercel.")
             installation = bot.github("GET", f"/repos/{row['repository']}/installation", bot.app_jwt())["id"]
