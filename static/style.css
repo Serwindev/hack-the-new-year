@@ -217,3 +217,15 @@ html[data-theme="dark"] .hero .b3{color:#e58a79}
 html[data-theme="dark"] .shell::after{background:repeating-radial-gradient(circle,transparent 0 22px,#a8a8b866 23px 25px,transparent 26px 40px)}
 @keyframes dashboard-rings{from{transform:scale(.85) translateY(0);opacity:.6}to{transform:scale(1.2) translateY(18px);opacity:1}}
 @media(prefers-reduced-motion:reduce){.hero .blob,.shell::after{animation:none!important;will-change:auto}}
+
+/* Visible concentric circles and tap feedback */
+.hero .blob{opacity:.62;border-width:2px;animation-duration:7s}
+.hero .b1::after,.hero .b2::after,.hero .b3::after{content:"";position:absolute;inset:12%;border:1px solid currentColor;border-radius:50%}
+html[data-theme="dark"] .hero .blob{color:#b6b6c2}
+.ripple-trigger{position:relative;display:inline-grid;place-items:center;vertical-align:middle;width:48px;height:48px;margin-left:8px;border:1px solid var(--line);border-radius:50%;background:var(--panel);color:var(--text);cursor:pointer}
+.ripple-trigger span{font-size:30px;line-height:1;transition:transform .3s ease}
+.ripple-trigger:hover span{transform:scale(1.15)}
+.ripple-trigger:active span{transform:scale(.85)}
+.ripple-trigger i{position:absolute;inset:0;border:2px solid currentColor;border-radius:50%;pointer-events:none;animation:tap-ring .85s ease-out forwards}
+@keyframes tap-ring{from{transform:scale(.8);opacity:.9}to{transform:scale(2.4);opacity:0}}
+@media(prefers-reduced-motion:reduce){.hero .blob,.ripple-trigger i{animation:none}.ripple-trigger span{transition:none}}
