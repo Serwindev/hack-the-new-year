@@ -189,3 +189,6 @@ html.theme-fade,html.theme-fade *,html.theme-fade *::before,html.theme-fade *::a
 .shell::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 15% 10%,#be31441c,transparent 55%),radial-gradient(ellipse at 85% 65%,#87234118,transparent 60%);opacity:.8;animation:ambient-glow 8s ease-in-out infinite alternate}
 @keyframes ambient-glow{from{opacity:.35}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.shell::before{animation:none}}
+
+nav .nav-signin{display:inline-flex;align-items:center;justify-content:center;padding:10px 18px;white-space:nowrap;min-height:44px}
+@media(max-width:600px){nav .nav-signin{font-size:13px;padding:9px 12px}nav>span{flex-wrap:wrap}}
