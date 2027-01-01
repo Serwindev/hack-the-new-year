@@ -214,3 +214,28 @@ html[data-theme="dark"] .hero{background-image:radial-gradient(ellipse at 76% 38
  .hero>.hero-copy,.hero>.demo{transform:none}
  #landing section>*{translate:none!important}
 }
+
+/* Phone dashboard navigation and compact issue queue */
+@media(max-width:760px){
+ .shell{display:flex;flex-direction:column;min-width:0}
+ .sidebar{position:static;width:100%;padding:10px 14px;flex-direction:row;align-items:center;gap:8px;border-right:0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+ .sidebar .brand{font-size:17px;margin:0 auto 0 0;display:flex;align-items:center}
+ .sidebar .brand-mark{font-size:21px;margin-right:5px}
+ .sidebar .workspace-label,.sidebar .side-bottom{display:none}
+ .sidebar .nav{display:inline-flex;align-items:center;gap:4px;margin:0;padding:8px 10px;text-align:left;font-size:13px}
+ .sidebar .nav span{display:inline;margin:0}
+ .main{min-width:0;padding:16px 12px}
+ .issue-panel{padding:12px;min-width:0}
+ .issue-panel .filters{gap:6px;margin:10px 0}
+ .issue-panel .filters input{width:100%;flex-basis:100%;padding:8px}
+ .issue-panel .filters select{min-width:0;max-width:100%;padding:7px 5px;font-size:11px}
+ .issue-panel table{width:100%;table-layout:fixed;white-space:normal}
+ .issue-panel th:nth-child(2),.issue-panel td:nth-child(2),.issue-panel th:nth-child(4),.issue-panel td:nth-child(4),.issue-panel th:nth-child(5),.issue-panel td:nth-child(5){display:none}
+ .issue-panel th:first-child{width:75%}
+ .issue-panel td,.issue-panel th{padding:8px 5px}
+ .issue-panel .issue-title{max-width:none;overflow-wrap:anywhere;font-size:13px}
+ .issue-panel .issue-sub{margin-top:3px;font-size:11px;overflow-wrap:anywhere}
+ .issue-panel .priority{gap:4px;flex-wrap:wrap}
+ .issue-panel .bar{width:25px}
+ .top-actions{font-size:12px;flex-wrap:wrap}
+}
