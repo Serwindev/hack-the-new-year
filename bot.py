@@ -76,8 +76,9 @@ def ask(system, data):
 
 
 def analyse(issue, replies):
-    content = ({"title": issue["title"], "body": (issue.get("body") or "")[:8000],
-                          "reporter_replies": [r[:2000] for r in replies[-10:]]})
+    from research import _redact_secrets
+    content = ({"title": _redact_secrets(issue["title"]), "body": _redact_secrets(issue.get("body") or "")[:8000],
+                          "reporter_replies": [_redact_secrets(r)[:2000] for r in replies[-10:]]})
     return ask(PROMPT, content)
 
 
@@ -95,13 +96,14 @@ def links(query):
         return []
 
 
-RULES = {"steps": (r"steps|reproduce", "List what you clicked or ran, in order."),
-    "expected": (r"expect|should", "Say what you thought would happen."),
-    "actual": (r"actual|instead|happens|fails|crash", "Say what happened instead."),
-    "environment": (r"windows|linux|mac|android|ios|chrome|firefox|version|\d\.\d", "Give your OS and version numbers, for example from `python --version`."),
-    "logs": (r"traceback|```|log|exception:", "Copy the error from your terminal, or from the browser console (F12)."),
-    "problem": (r"because|so that|problem|when i|useful", "Describe the situation where you need this."),
-    "desired": (r"would|should|want|add|allow", "Describe how it should behave.")}
+# Whole words only, so "login" is not read as "log", or "machine" as "mac".
+RULES = {"steps": (r"\bsteps?\b|\breproduc\w*", "List what you clicked or ran, in order."),
+    "expected": (r"\bexpect\w*|\bshould\b", "Say what you thought would happen."),
+    "actual": (r"\bactual\w*|\binstead\b|\bhappen(?:s|ed)?\b|\bfail\w*|\bcrash\w*", "Say what happened instead."),
+    "environment": (r"(?<![a-z])(?:windows|linux|mac(?:os)?|android|ios|chrome|firefox|version)(?![a-z])|\d\.\d", "Give your OS and version numbers, for example from `python --version`."),
+    "logs": (r"traceback|```|\blogs?\b(?! ?(?:in|into|out|on)\b)|(?:error|exception):|\bstack ?trace", "Copy the error from your terminal, or from the browser console (F12)."),
+    "problem": (r"\bbecause\b|\bso that\b|\bproblem\b|\bwhen i\b|\buseful\b", "Describe the situation where you need this."),
+    "desired": (r"\bwould\b|\bshould\b|\bwant\w*|\badd\w*|\ballow\w*", "Describe how it should behave.")}
 
 
 def rules(issue, replies):
@@ -109,9 +111,9 @@ def rules(issue, replies):
     text = " ".join([title, issue.get("body") or "", *replies]).lower()
     if title.endswith("?"):
         kind = "other"
-    elif re.search(r"crash|error|fail|broken|bug|exception|not working", text):
+    elif re.search(r"\bcrash\w*|errors?\b|\bfail\w*|\bbroken\b|\bbugs?\b|exception|\bnot working\b", text):
         kind = "bug"
-    elif re.search(r"feature|add|support|request", title):
+    elif re.search(r"\b(?:features?|add(?:s|ing)?|support|request)\b", title):
         kind = "feature"
     else:
         kind = "other"
@@ -147,20 +149,27 @@ def handle(repo, number, installation_id):
             result = rules(issue, replies)
         allowed = NEEDED.get(result.get("type"), [])
         missing = {m["key"]: m for m in result.get("missing", []) if m.get("key") in allowed}
-        if not missing:
+        extra = []
+        if asked is None:  # only on the bot's first comment, so hints never repeat
+            import related  # imported here because related imports this module
+            extra = related.hints(repo, issue, token, result.get("type"))
+        if not missing and not extra:
             return "Nothing missing, stayed silent."
-        if asked == set(missing):
+        if asked is not None and asked == set(missing):
             return "Same details still missing, not repeating."
 
-        lines = [f"Thanks for opening this, @{author}. Some details are missing:", ""]
+        lines = [f"Thanks for opening this, @{author}." + (" Some details are missing:" if missing else ""), ""]
         searches = 0
         for key, item in missing.items():
             lines.append(f"- **{LABELS[key]}**: {clean(item.get('how', ''))}")
             if item.get("search") and searches < 2:
                 searches += 1
                 lines += [f"  - <{url}>" for url in links(str(item["search"]))]
-        lines += ["", "Please add them by editing the issue or replying below.", "",
-                  "_Theophorous · automated, message. Remove passwords and keys from logs before posting._",
+        if missing:
+            lines += ["", "Please add them by editing the issue or replying below."]
+        lines += ["", *extra, "",
+                  "_Theophorous · automated message. Remove passwords and keys from logs before posting._",
                   f"<!-- missing:{','.join(sorted(missing))} -->"]
         github("POST", path + "/comments", token, json={"body": "\n".join(lines)})
-        return "Asked for: " + ", ".join(missing)
+        return ("Asked for: " + ", ".join(missing)) if missing else "Posted related hints."
+
