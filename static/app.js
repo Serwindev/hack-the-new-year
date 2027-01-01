@@ -220,16 +220,3 @@ function renderMaintainer(issue, id) {
     };
   });
 }
-
-document.addEventListener('click', event => {
-  const trigger = event.target.closest('.ripple-trigger');
-  if (!trigger || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  trigger.querySelectorAll('i').forEach(el => el.remove());
-  for (let i = 0; i < 2; i++) {
-    const ring = document.createElement('i');
-    ring.setAttribute('aria-hidden','true');
-    ring.style.animationDelay = (i * 130) + 'ms';
-    ring.addEventListener('animationend', () => ring.remove(), {once:true});
-    trigger.appendChild(ring);
-  }
-});
