@@ -205,3 +205,13 @@ html[data-theme="dark"] .hero .b3{color:#e58a79}
 @keyframes circle-drift{from{transform:scale(.96) translateY(0)}to{transform:scale(1.04) translateY(12px)}}
 html[data-theme="dark"] .shell::before{background:radial-gradient(ellipse at 15% 10%,#ffffff0a,transparent 55%),radial-gradient(ellipse at 85% 65%,#ffffff06,transparent 60%)}
 @media(prefers-reduced-motion:reduce){.hero .blob{animation:none;will-change:auto}}
+
+/* Scroll layers */
+.hero{isolation:isolate;background:var(--bg);background-image:radial-gradient(ellipse at 76% 38%,color-mix(in srgb,var(--sky) 27%,var(--bg)),var(--bg) 72%);background-attachment:fixed;overflow:clip}
+html[data-theme="dark"] .hero{background-image:radial-gradient(ellipse at 76% 38%,var(--panel2),var(--bg) 72%)}
+.hero .blob{animation:none;will-change:auto;opacity:.14}
+.hero>.hero-copy,.hero>.demo{transform:translate3d(0,var(--layer-offset,0px),0)}
+.hero>.demo{position:relative;z-index:1}
+.scroll-progress{position:fixed;left:0;top:0;width:100%;height:3px;z-index:20;pointer-events:none;background:var(--sky);transform:scaleX(0);transform-origin:left}
+@media(max-width:760px){.hero{background-attachment:scroll}.hero>.hero-copy,.hero>.demo{transform:none}}
+@media(prefers-reduced-motion:reduce){.hero>.hero-copy,.hero>.demo{transform:none}.scroll-progress{display:none}}
