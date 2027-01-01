@@ -1,4 +1,5 @@
 import hashlib
+import httpx
 import hmac
 import json
 import os
@@ -405,6 +406,8 @@ def review_issue(issue_id: int, payload: dict, request: Request, repo: str = "",
         if action == "draft":
             return maintainer.draft_reply(row)
         if action == "bot_preview":
+            if not bot.APP_ID or not bot.PRIVATE_KEY:
+                raise HTTPException(503, "Bot preview needs APP_ID and PRIVATE_KEY configured for the GitHub App in Vercel.")
             installation = bot.github("GET", f"/repos/{row['repository']}/installation", bot.app_jwt())["id"]
             result = bot.handle(row["repository"], row["number"], installation, preview=True)
             return result if isinstance(result, dict) else {"message": result}
@@ -437,5 +440,19 @@ def review_issue(issue_id: int, payload: dict, request: Request, repo: str = "",
         return {"message": "GitHub updated."}
     except HTTPException:
         raise
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if "nebius" in str(exc.request.url).lower():
+            message = "Nebius rejected the request. Check NEBIUS_API_KEY and the configured model."
+        elif status in (401, 403):
+            message = "GitHub denied this action. Check GitHub App permissions and reconnect your account."
+        elif status == 404:
+            message = "GitHub could not find the issue or app installation. Check the app is installed on this repository."
+        else:
+            message = "An external service returned an error. Please retry."
+        raise HTTPException(502, message) from exc
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(503, "Check the server's provider configuration in Vercel.") from exc
     except Exception as exc:
-        raise HTTPException(502, "The provider could not complete this action. Check permissions and retry.") from exc
+        print("Review action failed:", action, type(exc).__name__)
+        raise HTTPException(502, "This action is temporarily unavailable. Please retry.") from exc
