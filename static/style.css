@@ -183,3 +183,9 @@ html.theme-fade,html.theme-fade *,html.theme-fade *::before,html.theme-fade *::a
 }
 
 .privacy-note{font-size:.9rem;line-height:1.55;max-width:65ch}
+
+/* Quiet background motion for the dashboard */
+.shell{position:relative;isolation:isolate}
+.shell::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 15% 10%,#be31441c,transparent 55%),radial-gradient(ellipse at 85% 65%,#87234118,transparent 60%);opacity:.8;animation:ambient-glow 8s ease-in-out infinite alternate}
+@keyframes ambient-glow{from{opacity:.35}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.shell::before{animation:none}}
