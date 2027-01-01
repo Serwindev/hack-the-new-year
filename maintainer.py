@@ -43,7 +43,7 @@ def suggestions(repo, issue, token):
     except Exception:
         result["errors"].append("Duplicate search is temporarily unavailable.")
     try:
-        result["fix"] = related.fixed_already(repo, issue, token) if bot.NEBIUS_KEY else None
+        result["fix"] = related.fixed_already(repo, issue, token) if bot.NEBIUS_KEY and re.search(r"\b(?:bugs?|crash\w*|errors?|fail\w*|broken)\b", issue["title"] + " " + (issue.get("body") or ""), re.I) else None
     except Exception:
         result["errors"].append("Release research is temporarily unavailable.")
     return result
