@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sqlite3
 import time
 import threading
@@ -95,24 +96,24 @@ def init_db():
 
 def classify(title: str, body: str):
     text = f"{title} {body}".lower()
-    if any(x in text for x in ("crash", "error", "fail", "broken", "bug", "exception")):
+    if re.search(r"\b(?:crash(?:es|ed|ing)?|errors?|fail(?:s|ed|ure|ing)?|broken|bugs?|exceptions?)\b", text):
         category = "Bug"
-    elif any(x in text for x in ("docs", "documentation", "typo", "readme")):
+    elif re.search(r"\b(?:docs|documentation|typo|readme)\b", text):
         category = "Documentation"
-    elif any(x in text for x in ("feature", "add", "support", "request")):
+    elif re.search(r"\b(?:features?|add|support|requests?)\b", text):
         category = "Feature request"
     else:
         category = "Needs triage"
     score = 25
     if category == "Bug": score += 25
-    if any(x in text for x in ("crash", "cannot", "unable", "blocked", "login", "startup")): score += 20
-    if any(x in text for x in ("all users", "multiple users", "everyone", "production")): score += 15
-    if any(x in text for x in ("regression", "after update", "latest deployment")): score += 10
+    if re.search(r"\b(?:crash(?:es|ed|ing)?|cannot|unable|blocked|login|startup)\b", text): score += 20
+    if re.search(r"\b(?:all users|multiple users|everyone|production)\b", text): score += 15
+    if re.search(r"\b(?:regression|after update|latest deployment)\b", text): score += 10
     score = min(score, 98)
     missing = []
-    if not any(x in text for x in ("steps", "reproduce", "how to")): missing.append("Steps to reproduce")
-    if not any(x in text for x in ("version", "python 3", "v1.", "v2.")): missing.append("Affected version")
-    if not any(x in text for x in ("log", "traceback", "stack trace")): missing.append("Sanitized logs / traceback")
+    if not re.search(r"\b(?:steps?|reproduce|how to)\b", text): missing.append("Steps to reproduce")
+    if not re.search(r"\b(?:versions?|python 3|v\d+\.)", text): missing.append("Affected version")
+    if not re.search(r"\b(?:logs?|traceback|stack trace)\b", text): missing.append("Sanitized logs / traceback")
     estimate = 15 if category == "Documentation" else 90 if score >= 80 else 45 if category == "Bug" else 60
     if category == "Bug":
         recommendation = "Request missing reproduction details, then investigate in an isolated environment. Do not run untrusted code directly."
@@ -217,6 +218,8 @@ def run_bot(repo, number, installation_id):
         outcome = bot.handle(repo, number, installation_id)
     except Exception as e:
         outcome = f"Bot failed: {type(e).__name__}: {e}"
+    if isinstance(outcome, dict):
+        outcome = "Draft available for maintainer review."
     log("bot", f"{repo} #{number}: {outcome}")
 
 def scope(user):
@@ -262,12 +265,12 @@ def list_issues(q: str = "", state: str = "all", category: str = "all", sort: st
     sql += " ORDER BY " + allowed.get(sort, allowed["priority"])
     with db() as con:
         rows = [dict(r) for r in con.execute(sql, args).fetchall()]
-    return [{**r, **insight.brief(r)} for r in rows]
+    return [{**r, **insight.brief(r)} for r in apply_priorities(rows)]
 
 @app.get("/api/issues/{issue_id}")
 def get_issue(issue_id: int, repo: str = "", number: int = 0, user=Depends(auth.require)):
     row = get_issue_row(issue_id, user, repo, number)
-    return {**dict(row), **insight.brief(dict(row)), "ai_available": bool(bot.NEBIUS_KEY and row["body"])}
+    return {**with_priority(dict(row)), **insight.brief(dict(row)), "ai_available": bool(bot.NEBIUS_KEY and row["body"])}
 
 
 @app.get("/api/issues/{issue_id}/brief")
@@ -293,7 +296,9 @@ def ask_reporter(issue_id: int, repo: str = "", number: int = 0, user=Depends(au
     row = get_issue_row(issue_id, user, repo, number)
     try:
         inst = bot.github("GET", f"/repos/{row['repository']}/installation", bot.app_jwt())["id"]
-        outcome = bot.handle(row["repository"], row["number"], inst)
+        outcome = bot.handle(row["repository"], row["number"], inst, preview=True)
+        if isinstance(outcome, dict):
+            outcome = "Preview generated. Use maintainer controls to review and post."
     except Exception as e:
         outcome = f"Bot failed: {type(e).__name__}: {e}"
     log("bot", f"{row['repository']} #{row['number']}: {outcome}")
@@ -356,3 +361,78 @@ def recent_events(user=Depends(auth.require)):
 
 @app.get("/health")
 def health(): return {"ok": True}
+
+# Maintainer controls require a same-origin request with a custom header.
+import maintainer
+
+
+def require_action(request):
+    if request.headers.get("X-Theophorous-Action") != "1":
+        raise HTTPException(403, "Missing action confirmation header")
+
+
+def apply_priorities(rows):
+    with db() as con:
+        con.execute("CREATE TABLE IF NOT EXISTS priority_overrides (issue_id INTEGER PRIMARY KEY, priority INTEGER NOT NULL, reason TEXT NOT NULL)")
+        overrides = {r["issue_id"]: r for r in con.execute("SELECT * FROM priority_overrides")}
+    return [{**row, "priority": overrides[row["id"]]["priority"], "priority_reason": overrides[row["id"]]["reason"]}
+            if row["id"] in overrides else row for row in rows]
+
+
+def with_priority(row):
+    with db() as con:
+        con.execute("CREATE TABLE IF NOT EXISTS priority_overrides (issue_id INTEGER PRIMARY KEY, priority INTEGER NOT NULL, reason TEXT NOT NULL)")
+        override = con.execute("SELECT priority, reason FROM priority_overrides WHERE issue_id=?", (row["id"],)).fetchone()
+    if override:
+        return {**row, "priority": override["priority"], "priority_reason": override["reason"]}
+    return row
+
+
+@app.post("/api/issues/{issue_id}/review")
+def review_issue(issue_id: int, payload: dict, request: Request, repo: str = "", number: int = 0, user=Depends(auth.require)):
+    require_action(request)
+    row = dict(get_issue_row(issue_id, user, repo, number))
+    action = payload.get("action")
+    path = f"/repos/{row['repository']}/issues/{row['number']}"
+    try:
+        if action == "suggestions":
+            return maintainer.suggestions(row["repository"], row, user["token"])
+        if action == "priority_explanation":
+            return maintainer.priority_explanation(row)
+        if action == "draft":
+            return maintainer.draft_reply(row)
+        if action == "bot_preview":
+            installation = bot.github("GET", f"/repos/{row['repository']}/installation", bot.app_jwt())["id"]
+            result = bot.handle(row["repository"], row["number"], installation, preview=True)
+            return result if isinstance(result, dict) else {"message": result}
+        if action == "labels":
+            return {"labels": [x["name"] for x in bot.github("GET", f"/repos/{row['repository']}/labels?per_page=100", user["token"])]}
+        if action == "priority":
+            score = payload.get("priority")
+            if type(score) is not int or not 0 <= score <= 100:
+                raise HTTPException(400, "Priority must be between 0 and 100")
+            with db() as con:
+                con.execute("CREATE TABLE IF NOT EXISTS priority_overrides (issue_id INTEGER PRIMARY KEY, priority INTEGER NOT NULL, reason TEXT NOT NULL)")
+                con.execute("INSERT OR REPLACE INTO priority_overrides VALUES (?,?,?)",
+                            (issue_id, score, "Priority corrected by a maintainer."))
+            return {"message": "Priority saved in the dashboard."}
+        if action == "reply":
+            body = payload.get("body", "")
+            if not isinstance(body, str) or not body.strip() or len(body) > 60000:
+                raise HTTPException(400, "Enter a reply of up to 60,000 characters")
+            bot.github("POST", path + "/comments", user["token"], json={"body": body})
+        elif action == "close":
+            bot.github("PATCH", path, user["token"], json={"state": "closed"})
+        elif action == "label":
+            labels = payload.get("labels")
+            if not isinstance(labels, list) or not labels or len(labels) > 20 or not all(isinstance(x, str) and 0 < len(x) <= 100 for x in labels):
+                raise HTTPException(400, "Select valid labels")
+            bot.github("POST", path + "/labels", user["token"], json={"labels": labels})
+        else:
+            raise HTTPException(400, "Unknown action")
+        log("maintainer", f"{row['repository']} #{row['number']}: {action}")
+        return {"message": "GitHub updated."}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, "The provider could not complete this action. Check permissions and retry.") from exc
