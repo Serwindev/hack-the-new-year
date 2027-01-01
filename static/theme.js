@@ -13,7 +13,7 @@
       button.setAttribute('aria-checked', String(theme === 'dark'));
     });
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = theme === 'dark' ? '#22092C' : '#FBFDD8';
+    if (meta) meta.content = theme === 'dark' ? '#0B0B0D' : '#FBFDD8';
     if (save) {
       chosen = true;
       try { localStorage.setItem(key, theme); } catch {}
