@@ -192,3 +192,5 @@ html.theme-fade,html.theme-fade *,html.theme-fade *::before,html.theme-fade *::a
 
 nav .nav-signin{display:inline-flex;align-items:center;justify-content:center;padding:10px 18px;white-space:nowrap;min-height:44px}
 @media(max-width:600px){nav .nav-signin{font-size:13px;padding:9px 12px}nav>span{flex-wrap:wrap}}
+
+.maintainer-tools{border-top:1px solid var(--line);margin-top:20px;padding-top:16px}.review-buttons,.review-input{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.review-buttons button,.review-input button,.review-input select,.review-input input{border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:9px 12px;border-radius:8px;min-height:40px}.review-input textarea{width:100%;padding:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:8px;font:inherit}.review-result{overflow-wrap:anywhere}.review-buttons button:disabled{opacity:.6}
