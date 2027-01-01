@@ -154,3 +154,9 @@ document.addEventListener('keydown', e => {
   else if (!e.shiftKey && document.activeElement === items[items.length-1]) { e.preventDefault(); items[0].focus(); }
 });
 
+
+/* Start the session check once deferred scripts have loaded. */
+boot().catch(() => {
+  $('landing').hidden = false;
+  notify('Could not open your dashboard. Check your connection and refresh to retry.', true);
+});
