@@ -117,7 +117,12 @@ async function syncNow(button) {
 document.addEventListener('click', e => { const link = e.target.closest('a.btn[href^="/login"], a#install'); if (link && link.href && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) busy(link, true); });
 document.addEventListener('keydown', e => { if (e.target.matches('tr[tabindex]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); } if (e.key === 'Escape') closeModal(); });
 window.addEventListener('pageshow', () => document.querySelectorAll('.is-busy').forEach(el => busy(el, false)));
-async function boot() {
+let bootPending = null;
+function boot() {
+  if (!bootPending) bootPending = bootView().finally(() => { bootPending = null; });
+  return bootPending;
+}
+async function bootView() {
   const s = await api('/api/status');
   const view = !s.user ? 'landing' : s.repos.length ? 'dash' : 'setup';
   for (const v of ['landing','setup','dash']) $(v).hidden = v !== view;
@@ -137,9 +142,6 @@ async function boot() {
   sel.value = s.repos.includes(cur) ? cur : 'all';
   await loadIssues();
 }
-if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-  addEventListener('scroll', () => document.querySelectorAll('[data-speed]').forEach(el => el.style.translate = `0 ${scrollY * el.dataset.speed}px`), {passive:true});
-boot().catch(e => { if (!currentView) $('landing').hidden = false; notify(e.message || 'Could not load the dashboard.', true); });
 setInterval(() => { if (!document.hidden) boot().catch(() => {}); }, 60000);
 
 document.addEventListener('keydown', e => {
@@ -148,4 +150,18 @@ document.addEventListener('keydown', e => {
   if (!items.length) { e.preventDefault(); return; }
   if (e.shiftKey && document.activeElement === items[0]) { e.preventDefault(); items[items.length-1].focus(); }
   else if (!e.shiftKey && document.activeElement === items[items.length-1]) { e.preventDefault(); items[0].focus(); }
+});
+
+document.querySelectorAll('.section-close').forEach(button => {
+  const section = button.closest('section');
+  const content = [...section.children].filter(el => el !== button && el.tagName !== 'H2');
+  function expand(open) {
+    content.forEach(el => { el.hidden = !open; });
+    button.setAttribute('aria-expanded', String(open));
+    button.textContent = open ? 'Close section' : 'Show section';
+  }
+  button.addEventListener('click', () => expand(button.getAttribute('aria-expanded') !== 'true'));
+  document.querySelectorAll('nav a[href="#' + section.id + '"]').forEach(link => {
+    link.addEventListener('click', () => expand(true));
+  });
 });
