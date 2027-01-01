@@ -205,3 +205,15 @@ html[data-theme="dark"] .hero .b3{color:#e58a79}
 @keyframes circle-drift{from{transform:scale(.96) translateY(0)}to{transform:scale(1.04) translateY(12px)}}
 html[data-theme="dark"] .shell::before{background:radial-gradient(ellipse at 15% 10%,#ffffff0a,transparent 55%),radial-gradient(ellipse at 85% 65%,#ffffff06,transparent 60%)}
 @media(prefers-reduced-motion:reduce){.hero .blob{animation:none;will-change:auto}}
+
+/* Visible moving rings */
+.hero .blob{opacity:.7;border-width:2px;animation:visible-orbit 7s ease-in-out infinite alternate}
+.hero .b1{color:#a76f6f}
+.hero .b2{color:#53a2c7}
+html[data-theme="dark"] .hero .blob{color:#92929f}
+html[data-theme="dark"] .hero .b3{color:#e58a79}
+@keyframes visible-orbit{from{transform:translate(0,0) scale(.88)}to{transform:translate(-20px,24px) scale(1.12)}}
+.shell::after{content:"";position:fixed;right:-110px;top:-130px;width:340px;height:340px;border-radius:50%;pointer-events:none;z-index:-1;background:repeating-radial-gradient(circle,transparent 0 22px,#a76f6f55 23px 25px,transparent 26px 40px);animation:dashboard-rings 6s ease-in-out infinite alternate}
+html[data-theme="dark"] .shell::after{background:repeating-radial-gradient(circle,transparent 0 22px,#a8a8b866 23px 25px,transparent 26px 40px)}
+@keyframes dashboard-rings{from{transform:scale(.85) translateY(0);opacity:.6}to{transform:scale(1.2) translateY(18px);opacity:1}}
+@media(prefers-reduced-motion:reduce){.hero .blob,.shell::after{animation:none!important;will-change:auto}}
