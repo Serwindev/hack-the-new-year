@@ -13,7 +13,7 @@
       button.setAttribute('aria-checked', String(theme === 'dark'));
     });
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = theme === 'dark' ? '#162447' : '#f3e4df';
+    if (meta) meta.content = theme === 'dark' ? '#22092C' : '#FBFDD8';
     if (save) {
       chosen = true;
       try { localStorage.setItem(key, theme); } catch {}
@@ -34,7 +34,7 @@
       transition.ready.then(() => {
         document.documentElement.animate(
           { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)'] },
-          { duration: 1350, easing: 'cubic-bezier(.18,.65,.25,1)', pseudoElement: '::view-transition-new(root)' }
+          { duration: 1050, easing: 'cubic-bezier(.2,.75,.2,1)', pseudoElement: '::view-transition-new(root)' }
         );
       }).catch(() => {});
       transition.finished.catch(() => {}).finally(() => {
@@ -59,36 +59,5 @@
     if (e.key !== key && e.key !== null) return;
     chosen = e.newValue === 'dark' || e.newValue === 'light';
     apply(chosen ? e.newValue : system.matches ? 'dark' : 'light');
-  });
-})();
-
-// Collapsible landing sections keep navigation available after closing.
-(() => {
-  const nav = document.querySelector('#landing nav');
-  document.querySelectorAll('#landing section:is(#features,#how,#about)').forEach(section => {
-    const content = document.createElement('div');
-    const heading = section.querySelector('h2');
-    if (!heading) return;
-    while (heading.nextSibling) content.appendChild(heading.nextSibling);
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'section-close';
-    button.textContent = 'Close section';
-    button.setAttribute('aria-expanded', 'true');
-    section.append(content, button);
-    function expand(open) {
-      content.hidden = !open;
-      section.classList.toggle('section-collapsed', !open);
-      button.textContent = open ? 'Close section' : 'Open section';
-      button.setAttribute('aria-expanded', String(open));
-    }
-    button.addEventListener('click', () => {
-      const open = content.hidden;
-      expand(open);
-      if (!open) nav?.scrollIntoView({behavior: 'smooth'});
-    });
-    nav?.querySelectorAll('a').forEach(link => {
-      if (link.hash === '#' + section.id) link.addEventListener('click', () => expand(true));
-    });
   });
 })();
