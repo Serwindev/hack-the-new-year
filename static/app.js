@@ -154,16 +154,3 @@ document.addEventListener('keydown', e => {
   else if (!e.shiftKey && document.activeElement === items[items.length-1]) { e.preventDefault(); items[0].focus(); }
 });
 
-document.querySelectorAll('.section-close').forEach(button => {
-  const section = button.closest('section');
-  const content = [...section.children].filter(el => el !== button && el.tagName !== 'H2');
-  function expand(open) {
-    content.forEach(el => { el.hidden = !open; });
-    button.setAttribute('aria-expanded', String(open));
-    button.textContent = open ? 'Close section' : 'Show section';
-  }
-  button.addEventListener('click', () => expand(button.getAttribute('aria-expanded') !== 'true'));
-  document.querySelectorAll('nav a[href="#' + section.id + '"]').forEach(link => {
-    link.addEventListener('click', () => expand(true));
-  });
-});
