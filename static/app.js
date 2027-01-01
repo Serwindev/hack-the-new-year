@@ -227,7 +227,7 @@ function renderMaintainer(issue, id) {
           r.labels.forEach(name => { const opt = document.createElement('option'); opt.value = name; opt.textContent = name; sel.append(opt); });
           input.append(sel, button('Add selected label', async () => { const v = await request('label', {labels:[sel.value]}); result.textContent = v.message; input.replaceChildren(); notify(v.message); }));
         } else if (action === 'close') { notify(r.message); closeModal(); loadIssues(); }
-      } catch(e) { result.textContent = e.message; } finally { b.disabled = false; }
+      } catch(e) { result.textContent = b.textContent + ": " + e.message; } finally { b.disabled = false; }
     };
   });
 }
