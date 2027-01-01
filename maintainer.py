@@ -38,6 +38,9 @@ def draft_reply(issue):
 
 def suggestions(repo, issue, token):
     result = {"matches": [], "fix": None, "errors": []}
+    if not bot.NEBIUS_KEY:
+        result["errors"].append("Configure NEBIUS_API_KEY in Vercel to enable AI matching.")
+        return result
     try:
         result["matches"] = related.duplicates(repo, issue, token) if bot.NEBIUS_KEY else []
     except Exception:
