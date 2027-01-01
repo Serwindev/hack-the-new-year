@@ -29,9 +29,9 @@ button{font:inherit;cursor:pointer}.link{background:none;border:0;color:var(--na
 .hero{position:relative;overflow:hidden;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:40px;align-items:center;min-height:88vh;padding:40px 6vw}
 .hero h1{font-size:clamp(2.4rem,5.5vw,4.2rem);margin:0}.hero>div{position:relative}
 .blob{position:absolute;border-radius:50%}.b1{width:420px;height:420px;background:var(--lime);right:-100px;top:-90px}.b2{width:220px;height:220px;background:var(--sky);left:42%;bottom:-40px;opacity:.6}.b3{width:90px;height:90px;border:16px solid var(--sky);left:2vw;top:30px}
-.msg{background:#fff;border-radius:18px;padding:14px 18px;margin:12px 0;box-shadow:0 8px 24px #324e9022;animation:pop .6s both}.msg b{display:block;color:var(--navy)}
+.msg{background:#fff;border-radius:18px;padding:14px 18px;margin:12px 0;box-shadow:0 8px 24px #324e9022;}.msg b{display:block;color:var(--navy)}
 .bot{background:var(--navy);color:#fff;margin-left:32px}.bot b{color:var(--lime)}.done{background:var(--lime);width:max-content;font-weight:700}
-.msg:nth-child(2){animation-delay:.8s}.msg:nth-child(3){animation-delay:1.8s}.msg:nth-child(4){animation-delay:2.6s}
+
 @keyframes pop{from{opacity:0;transform:translateY(16px)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}
 #landing section{padding:80px 6vw}.feats{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:36px}.feats article{border-top:5px solid var(--sky)}
@@ -227,3 +227,10 @@ html[data-theme="dark"] .theme-track{background:#1f4068;border-color:#e43f5a}
  .social-links{gap:8px}
 }
 @media(prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation-duration:.01ms!important}}
+
+/* Immediate content, gentle interaction motion */
+html{scroll-behavior:smooth}
+.msg{animation:none;opacity:1}
+.privacy-note{font-size:.9rem;line-height:1.55;max-width:65ch}
+@media(hover:hover){.feats article{transition:transform .24s ease}.feats article:hover{transform:translateY(-3px)}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}.feats article{transition:none!important;transform:none!important}}
