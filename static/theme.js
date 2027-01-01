@@ -34,7 +34,7 @@
       transition.ready.then(() => {
         document.documentElement.animate(
           { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)'] },
-          { duration: 1050, easing: 'cubic-bezier(.18,.65,.25,1)', pseudoElement: '::view-transition-new(root)' }
+          { duration: 1350, easing: 'cubic-bezier(.18,.65,.25,1)', pseudoElement: '::view-transition-new(root)' }
         );
       }).catch(() => {});
       transition.finished.catch(() => {}).finally(() => {
