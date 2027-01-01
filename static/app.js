@@ -113,12 +113,12 @@ document.addEventListener('click', e => { const link = e.target.closest('a.btn[h
 document.addEventListener('keydown', e => { if (e.target.matches('tr[tabindex]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); } if (e.key === 'Escape') closeModal(); });
 window.addEventListener('pageshow', () => document.querySelectorAll('.is-busy').forEach(el => busy(el, false)));
 let bootPending = null;
-function boot() {
-  if (!bootPending) bootPending = bootView().finally(() => { bootPending = null; });
+function boot(refresh = false) {
+  if (!bootPending) bootPending = bootView(refresh).finally(() => { bootPending = null; });
   return bootPending;
 }
-async function bootView() {
-  const s = await api('/api/status');
+async function bootView(refresh = false) {
+  const s = await api('/api/status' + (refresh ? '?refresh=true' : ''), {cache:'no-store'});
   const view = !s.user ? 'landing' : s.repos.length ? 'dash' : 'setup';
   for (const v of ['landing','setup','dash']) $(v).hidden = v !== view;
   if (view !== currentView) {
@@ -139,7 +139,18 @@ async function bootView() {
   sel.value = s.repos.includes(cur) ? cur : 'all';
   await loadIssues();
 }
-setInterval(() => { if (!document.hidden) boot().catch(() => {}); }, 60000);
+// GitHub may return to this tab after installation, or to the configured setup URL.
+function checkInstallation() {
+  if (document.hidden || currentView !== 'setup') return;
+  boot(true).catch(() => {
+    $('installNote').textContent = 'Could not check the installation yet. We will retry automatically.';
+  });
+}
+setInterval(checkInstallation, 10000);
+addEventListener('focus', checkInstallation);
+addEventListener('pageshow', checkInstallation);
+document.addEventListener('visibilitychange', checkInstallation);
+setInterval(() => { if (!document.hidden && currentView !== 'setup') boot().catch(() => {}); }, 60000);
 
 document.addEventListener('keydown', e => {
   if (e.key !== 'Tab' || !$('modal').classList.contains('show')) return;
@@ -151,7 +162,7 @@ document.addEventListener('keydown', e => {
 
 
 /* Start the session check once deferred scripts have loaded. */
-boot().catch(() => {
+boot(new URLSearchParams(location.search).has("installation_id")).catch(() => {
   $('landing').hidden = false;
   notify('Could not open your dashboard. Check your connection and refresh to retry.', true);
 });
