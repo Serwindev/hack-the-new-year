@@ -171,7 +171,7 @@ function renderMaintainer(issue, id) {
   const panel = document.createElement('section');
   panel.className = 'maintainer-tools';
   panel.innerHTML = '<h3>Maintainer controls</h3><p>Review suggestions before posting to GitHub.</p>' +
-    '<div class="review-buttons"><button data-action="suggestions">Find related / possible fixes</button>' +
+    '<div class="review-buttons">' +
     '<button data-action="priority_explanation">Explain priority</button><button data-action="bot_preview">Preview bot comment</button>' +
     '<button data-action="draft">Draft reply with Nebius</button><button data-action="manual">Write reply</button><button data-action="labels">Add label</button>' +
     '<button data-action="priority">Correct priority</button><button data-action="close">Close issue</button></div>' +
