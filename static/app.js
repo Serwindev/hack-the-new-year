@@ -220,3 +220,32 @@ function renderMaintainer(issue, id) {
     };
   });
 }
+
+/* Keep the backdrop steady while the copy and panel travel independently. */
+(() => {
+  const hero = document.querySelector('.hero');
+  const copy = hero?.querySelector('.hero-copy');
+  const panel = hero?.querySelector('.demo');
+  const progress = document.querySelector('.scroll-progress');
+  if (!hero || !copy || !panel || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let scheduled = false;
+  function update() {
+    scheduled = false;
+    const y = Math.max(0, scrollY);
+    const range = Math.max(1, hero.offsetHeight);
+    const amount = Math.min(y, range);
+    if (innerWidth > 760) {
+      copy.style.setProperty('--layer-offset', (amount * .18) + 'px');
+      panel.style.setProperty('--layer-offset', (amount * .06) + 'px');
+    } else {
+      copy.style.removeProperty('--layer-offset');
+      panel.style.removeProperty('--layer-offset');
+    }
+    const total = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+    if (progress) progress.style.transform = 'scaleX(' + Math.min(1, y / total) + ')';
+  }
+  function schedule() { if (!scheduled) { scheduled = true; requestAnimationFrame(update); } }
+  addEventListener('scroll', schedule, {passive:true});
+  addEventListener('resize', schedule, {passive:true});
+  schedule();
+})();
