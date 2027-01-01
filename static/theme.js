@@ -32,23 +32,9 @@
       const transition = document.startViewTransition(() => apply(next, true));
       activeTransition = transition;
       transition.ready.then(() => {
-        for (let i = 0; i < 2; i++) {
-          const ring = document.createElement('div');
-          ring.className = 'theme-ripple';
-          const size = radius * 2;
-          Object.assign(ring.style, { left: x + 'px', top: y + 'px', width: size + 'px', height: size + 'px' });
-          ring.style.setProperty('--ripple-color', next === 'dark' ? '#e43f5a' : '#eab2a0');
-          document.body.appendChild(ring);
-          const wave = ring.animate([
-            { transform: 'translate(-50%,-50%) scale(0)', opacity: 0 },
-            { opacity: .6, offset: .2 },
-            { transform: 'translate(-50%,-50%) scale(1)', opacity: 0 }
-          ], { duration: 800, delay: i * 110, easing: 'cubic-bezier(.18,.65,.25,1)' });
-          wave.finished.catch(() => {}).finally(() => ring.remove());
-        }
         document.documentElement.animate(
           { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)'] },
-          { duration: 850, easing: 'cubic-bezier(.18,.65,.25,1)', pseudoElement: '::view-transition-new(root)' }
+          { duration: 1050, easing: 'cubic-bezier(.18,.65,.25,1)', pseudoElement: '::view-transition-new(root)' }
         );
       }).catch(() => {});
       transition.finished.catch(() => {}).finally(() => {
@@ -73,5 +59,36 @@
     if (e.key !== key && e.key !== null) return;
     chosen = e.newValue === 'dark' || e.newValue === 'light';
     apply(chosen ? e.newValue : system.matches ? 'dark' : 'light');
+  });
+})();
+
+// Collapsible landing sections keep navigation available after closing.
+(() => {
+  const nav = document.querySelector('#landing nav');
+  document.querySelectorAll('#landing section:is(#features,#how,#about)').forEach(section => {
+    const content = document.createElement('div');
+    const heading = section.querySelector('h2');
+    if (!heading) return;
+    while (heading.nextSibling) content.appendChild(heading.nextSibling);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'section-close';
+    button.textContent = 'Close section';
+    button.setAttribute('aria-expanded', 'true');
+    section.append(content, button);
+    function expand(open) {
+      content.hidden = !open;
+      section.classList.toggle('section-collapsed', !open);
+      button.textContent = open ? 'Close section' : 'Open section';
+      button.setAttribute('aria-expanded', String(open));
+    }
+    button.addEventListener('click', () => {
+      const open = content.hidden;
+      expand(open);
+      if (!open) nav?.scrollIntoView({behavior: 'smooth'});
+    });
+    nav?.querySelectorAll('a').forEach(link => {
+      if (link.hash === '#' + section.id) link.addEventListener('click', () => expand(true));
+    });
   });
 })();
