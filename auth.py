@@ -87,7 +87,7 @@ def user_repos(token):
     return sorted(names)
 
 
-def current(request: Request):
+def current(request: Request, refresh: bool = False):
     cookie = request.cookies.get("session", "")
     if not cookie:
         return None
@@ -101,7 +101,7 @@ def current(request: Request):
     cache_key = hashlib.sha256(token.encode()).hexdigest()
     with cache_lock:
         cached = repo_cache.get(cache_key)
-    if cached and cached[0] > time.time():
+    if not refresh and cached and cached[0] > time.time():
         repos = cached[1]
     else:
         try:
