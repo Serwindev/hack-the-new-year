@@ -1,0 +1,19 @@
+{
+  "auto_post": false,
+  "disabled_labels": [
+    "no-bot"
+  ],
+  "required_details": {
+    "bug": [
+      "steps",
+      "expected",
+      "actual",
+      "environment",
+      "logs"
+    ],
+    "feature": [
+      "problem",
+      "desired"
+    ]
+  }
+}
