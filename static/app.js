@@ -58,16 +58,11 @@ async function openIssue(id) {
       <div class="detail-grid"><div class="detail-box"><small>PRIORITY</small><b>${level(i.priority)}</b></div><div class="detail-box"><small>TYPE</small><b>${i.kind}</b></div></div>
       <div class="mini-label">YOUR NEXT STEP</div><p id="issue-next-step">${esc(i.next_step)}</p><div class="mini-label">SUMMARY</div><p id="issue-summary">${esc(i.summary)}</p>
       <div class="mini-label">MISSING DETAILS</div><p>${i.empty ? 'Nothing given. ' : ''}${esc(i.missing.join(', ')) || (i.empty ? '' : 'None found by the check.')}</p>
-      ${i.group === 'closed' ? '' : '<button class="primary" id="ask">Ask reporter for missing details</button><p id="askResult"></p>'}
+      
       ${githubUrl ? `<a class="github-link" href="${esc(githubUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open issue on GitHub (new tab)">
         <svg class="rocket-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4c3-2 6-2 8-2 0 2 0 5-2 8l-7 8-7-7 8-7z"/><path d="m8 10-4 1-2 5 6-2m6 2-2 6 5-2 1-5"/><circle cx="16.5" cy="7.5" r="1.5"/><path d="m6 17-3 4m6-2-2 3"/></svg>
         <span>Open on GitHub</span><span class="github-arrow" aria-hidden="true">↗</span></a>` : ''}<div id="issue-research"></div>`;
-    if ($('ask')) $('ask').onclick = async () => {
-      busy($('ask'), true); $('askResult').textContent = 'Working…';
-      try { const result = (await api(`/api/issues/${id}/ask${issueQuery(i)}`, {method:'POST'})).outcome; $('askResult').textContent = result; notify(result || 'Request completed.'); }
-      catch (e) { $('askResult').textContent = e.message; notify(e.message, true); }
-      finally { if ($('ask')) busy($('ask'), false); }
-    };
+    renderMaintainer(i, id);
     $('modal').classList.add('show'); document.body.classList.add('modal-open');
     $('modal').querySelector('button').focus({preventScroll:true});
     window.renderIssueResearch?.(i.id, $('issue-research'), issueQuery(i));
@@ -160,3 +155,68 @@ boot().catch(() => {
   $('landing').hidden = false;
   notify('Could not open your dashboard. Check your connection and refresh to retry.', true);
 });
+
+function renderMaintainer(issue, id) {
+  const panel = document.createElement('section');
+  panel.className = 'maintainer-tools';
+  panel.innerHTML = '<h3>Maintainer controls</h3><p>Review suggestions before posting to GitHub.</p>' +
+    '<div class="review-buttons"><button data-action="suggestions">Find related / possible fixes</button>' +
+    '<button data-action="priority_explanation">Explain priority</button><button data-action="bot_preview">Preview bot comment</button>' +
+    '<button data-action="draft">Draft reply with Nebius</button><button data-action="manual">Write reply</button><button data-action="labels">Add label</button>' +
+    '<button data-action="priority">Correct priority</button><button data-action="close">Close issue</button></div>' +
+    '<p class="review-result" role="status"></p><div class="review-input"></div>';
+  $('modalContent').appendChild(panel);
+  const result = panel.querySelector('.review-result'), input = panel.querySelector('.review-input');
+  async function request(action, data={}) {
+    return api('/api/issues/' + id + '/review' + issueQuery(issue), {
+      method:'POST', headers:{'Content-Type':'application/json','X-Theophorous-Action':'1'},
+      body:JSON.stringify({action, ...data})
+    });
+  }
+  function button(text, fn) {
+    const b = document.createElement('button'); b.textContent = text;
+    b.onclick = async () => { b.disabled = true; try { await fn(); } catch(e) { result.textContent = e.message; } finally { b.disabled = false; } };
+    return b;
+  }
+  function editor(text) {
+    const area = document.createElement('textarea'); area.value = text || ''; area.rows = 5;
+    area.setAttribute('aria-label','Edit reply before posting');
+    input.append(area, button('Approve and post reply', async () => {
+      if (!area.value.trim()) { result.textContent = 'Enter a reply first.'; return; }
+      const r = await request('reply', {body:area.value}); result.textContent = r.message; input.replaceChildren(); notify(r.message);
+    }));
+  }
+  panel.querySelectorAll('[data-action]').forEach(b => {
+    b.onclick = async () => {
+      const action = b.dataset.action;
+      input.replaceChildren(); result.textContent = '';
+      if (action === 'close' && !confirm('Close this issue on GitHub?')) return;
+      if (action === 'manual') { editor(''); return; }
+      if (action === 'priority') {
+        const field = document.createElement('input'); field.type = 'number'; field.min = '0'; field.max = '100'; field.value = issue.priority;
+        field.setAttribute('aria-label','Priority score');
+        input.append(field, button('Save priority', async () => {
+          const r = await request('priority', {priority:Number(field.value)}); result.textContent = r.message; notify(r.message); input.replaceChildren(); loadIssues();
+        })); return;
+      }
+      b.disabled = true; result.textContent = 'Working…';
+      try {
+        const r = await request(action);
+        if (action === 'draft' || action === 'bot_preview') {
+          result.textContent = r.message || (r.available === false ? 'AI unavailable.' : 'Edit the draft before posting.');
+          if (r.draft) editor(r.draft);
+        } else if (action === 'priority_explanation') {
+          result.textContent = r.available ? r.level + ' · Uncertainty ' + Math.round(r.uncertainty * 100) + '% · ' + r.reason + (r.evidence ? ' Evidence: “' + r.evidence + '”' : ' No supporting sentence found.') : r.message;
+        } else if (action === 'suggestions') {
+          result.textContent = (r.matches.length ? 'Possible duplicates: ' + r.matches.map(x => '#' + x.number + ' ' + x.why).join('; ') : 'No confirmed similar candidates found.') +
+            (r.fix ? ' May already be fixed: ' + r.fix.why + ' ' + r.fix.url : '') + (r.errors.length ? ' ' + r.errors.join(' ') : '');
+        } else if (action === 'labels') {
+          result.textContent = 'Choose a label to add.';
+          const sel = document.createElement('select'); sel.setAttribute('aria-label','GitHub label');
+          r.labels.forEach(name => { const opt = document.createElement('option'); opt.value = name; opt.textContent = name; sel.append(opt); });
+          input.append(sel, button('Add selected label', async () => { const v = await request('label', {labels:[sel.value]}); result.textContent = v.message; input.replaceChildren(); notify(v.message); }));
+        } else if (action === 'close') { notify(r.message); closeModal(); loadIssues(); }
+      } catch(e) { result.textContent = e.message; } finally { b.disabled = false; }
+    };
+  });
+}
